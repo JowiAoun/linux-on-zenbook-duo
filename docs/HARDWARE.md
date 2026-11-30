@@ -45,7 +45,7 @@ kept so code comments and the research stay cross-referenced.
 | V14 | udev rules on the pogo keyboard storm | 📄 both upstreams converged on polling; we poll at 1 Hz |
 | V15 | AX211 typical, BE200 possible | 📄 |
 | V16 | VMD could hide the NVMe | ✅ non-issue |
-| V17 | Behind VMD, the NVMe loses interrupts: 30 s disk stalls | ✅ measured on every boot since 2026-08-31, on 6.8 and 7.0; VMD off is VERIFY-ON-HW, see [Storage](#storage) |
+| V17 | Behind VMD, the NVMe loses interrupts: 30 s disk stalls | ✅ measured on every boot since 2026-08-31, on 6.8 and 7.0; a Linux-only Duo boots with VMD off (2026-11-30), whether that ends the stalls is VERIFY-ON-HW, see [Storage](#storage) |
 
 ## The keyboard, in detail
 
@@ -352,7 +352,12 @@ to the loops running now, and `duo doctor` says which loops lack it.
   setup menu"). It stopped the stalls on an ASUS Zenbook 14 and a Vivobook S14
   in that discussion. Ubuntu's initramfs carries `nvme.ko`, and the disk is
   found by UUID, so a Linux-only disk boots the same. A disk that still has
-  Windows needs VMD on. VERIFY-ON-HW on a Duo.
+  Windows needs VMD on.
+- **VMD off on a Duo** (MEASURED 2026-11-30, BIOS 312, kernel 7.0.0-44): the
+  drive moves from `10000:e1:00.0` to `0000:01:00.0`, and the LUKS + LVM
+  install boots the same, with Secure Boot on. Whether the
+  stalls stop is VERIFY-ON-HW: the two boots before it also went their first
+  20 minutes without one, and had 7 and 11 over a day and a half of use.
 - `duo doctor` counts the stalls since boot.
 
 ## Dual boot
