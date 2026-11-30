@@ -283,6 +283,17 @@ is "every line is counted"                  "$(nvme_stalls $'nvme nvme0: I/O tag
 is "an aborted request is not a lost interrupt" "$(nvme_stalls 'nvme nvme0: I/O tag 5 (0005) QID 1 timeout, aborting')" 0
 is "an empty log is zero"                   "$(nvme_stalls '')" 0
 
+# ── kernel_log_suspects ──────────────────────────────────────────────────────
+group "kernel_log_suspects"
+eval "$(sed -n '/^kernel_log_suspects() {/,/^}/p' bin/duo-cli)"
+is "the function was extracted"             "$(type -t kernel_log_suspects)" function
+is "a fan with no factory curve is left out" "$(kernel_log_suspects 'asus_wmi: fan_curve_get_factory_default (0x00110024) failed: -19')" ""
+is "with a dmesg timestamp too"             "$(kernel_log_suspects '[    4.81] asus_wmi: fan_curve_get_factory_default (0x00110032) failed: -19')" ""
+is "a fan curve read that broke is kept"    "$(kernel_log_suspects 'asus_wmi: fan_curve_get_factory_default (0x00110024) failed: -5')" "asus_wmi: fan_curve_get_factory_default (0x00110024) failed: -5"
+is "an i915 error is kept"                  "$(kernel_log_suspects 'i915 0000:00:02.0: [drm] *ERROR* CPU pipe A FIFO underrun')" "i915 0000:00:02.0: [drm] *ERROR* CPU pipe A FIFO underrun"
+is "only the probe lines go"                "$(kernel_log_suspects $'asus_wmi: fan_curve_get_factory_default (0x00110025) failed: -19\nusb 1-1: new device\ncs35l41-hda i2c-CSC3551:00-cs35l41-hda.0: Failed to load firmware')" "cs35l41-hda i2c-CSC3551:00-cs35l41-hda.0: Failed to load firmware"
+is "an empty log gives nothing"             "$(kernel_log_suspects '')" ""
+
 # ── nix_managed ──────────────────────────────────────────────────────────────
 group "nix_managed"
 nm_dir="$(mktemp -d)"

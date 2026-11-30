@@ -275,6 +275,18 @@ nvme_stalls() { # <kernel log text> -> a count
   grep -cE 'nvme[0-9]+: I/O .*timeout, completion polled' <<<"$1" || true
 }
 
+# Pick the error lines from the drivers this laptop leans on, in kernel log text.
+# asus_wmi asks each fan for its factory curve to learn whether a custom curve
+# can be set, and logs -19 (ENODEV) for a fan that has none. The driver takes
+# that as "no curve" and carries on (fan_curve_check_present in
+# drivers/platform/x86/asus-wmi.c, read 2026-11-30). This unit logs it for all
+# three fans on every boot (measured 2026-11-30, 7.0.0-43 and 7.0.0-44), so it
+# is left out.
+kernel_log_suspects() { # <kernel log text> -> the lines worth showing
+  grep -iE '(i915|asus|sof|cs35l41).*(error|fail|timeout)' <<<"$1" \
+    | grep -vE 'fan_curve_get_factory_default \(0x[0-9a-f]+\) failed: -19$' || true
+}
+
 cmd_doctor() {
   echo "== zenduo doctor $(cat "$DUO_ROOT/VERSION" 2>/dev/null || echo dev) — $(date -u +%FT%TZ) =="
   echo
@@ -633,7 +645,7 @@ cmd_doctor() {
   # $klog was read in the storage section.
   if [ -n "$klog" ]; then
     local bad
-    bad="$(grep -iE '(i915|asus|sof|cs35l41).*(error|fail|timeout)' <<<"$klog" | tail -n 5 || true)"
+    bad="$(kernel_log_suspects "$klog" | tail -n 5)"
     if [ -n "$bad" ]; then
       ck WARN 0 "suspicious kernel log lines (last 5):"
       printf '%s\n' "$bad" | sed 's/^/         /'

@@ -101,6 +101,9 @@
 
 ### Fixes
 
+- `duo doctor` no longer warns about `asus_wmi: fan_curve_get_factory_default
+  (...) failed: -19`. The driver logs it at every boot for each fan with no
+  custom fan curve, three on this laptop, and carries on
 - The screen's Recent problems no longer fills up with `unmapped-0x3d`. A key
   code with nothing bound to it is logged once per run of `watch-fn` (0x3d
   arrived 41 times in one day, probably a status report from the keyboard),
