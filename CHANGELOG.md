@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The license is now GPL-3.0-or-later
+
+- the project moves from MIT to GPL-3.0-or-later. Anyone who shares a
+  changed version, or a program built on it, has to share its source under
+  the same license
+- versions before this change stay available under MIT. Code contributed
+  under MIT keeps that notice in `docs/LICENSE-MIT.txt`
+
 ### Brightness keys work on GNOME 49 and later
 
 - GNOME 49 moved backlight control from gnome-settings-daemon into Mutter and

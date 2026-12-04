@@ -46,7 +46,7 @@ stdenvNoCC.mkDerivation {
   meta = with lib; {
     description = "Dual-screen, keyboard, audio and power support for the ASUS Zenbook Duo (2024) UX8406MA";
     homepage = "https://github.com/JowiAoun/linux-on-zenbook-duo";
-    license = licenses.mit;
+    license = licenses.gpl3Plus;
     platforms = [ "x86_64-linux" ];
     mainProgram = "duo";
   };

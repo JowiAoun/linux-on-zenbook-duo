@@ -43,6 +43,7 @@ Conventions, in order of how much they have cost:
 
 ## Licensing
 
-MIT. Do not copy code from Fmstrat/zenbook-duo-linux (GPL-3.0). Adapting from
+GPL-3.0-or-later, and what you contribute is shared under it. Do not copy
+code from Fmstrat/zenbook-duo-linux (GPL-3.0). Adapting from
 alesya-h/zenbook-duo-2024-ux8406ma-linux (BSD-2-Clause) is fine with its
 attribution notice in the file. Kernel constants are facts.

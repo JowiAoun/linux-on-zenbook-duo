@@ -408,15 +408,21 @@ the plan from here to 1.0 and beyond in [docs/PLAN.md](docs/PLAN.md).
 
 ## Prior art and licensing
 
-MIT (see [LICENSE](LICENSE)). This is an original implementation that owes
-its feature list to two projects worth crediting:
+GPL-3.0-or-later (see [LICENSE](LICENSE)). You can use, change and share
+this code. If you share a changed version, or a program built on it, its
+source has to stay open under the same license. Versions before 2026-12-04
+were MIT, and code contributed under MIT keeps that notice in
+[docs/LICENSE-MIT.txt](docs/LICENSE-MIT.txt).
+
+This is an original implementation that owes its feature list to two
+projects worth crediting:
 
 - [alesya-h/zenbook-duo-2024-ux8406ma-linux](https://github.com/alesya-h/zenbook-duo-2024-ux8406ma-linux)
   (BSD-2-Clause) — the original `duo` script; command names stay deliberately
   compatible with it, and the libinput palm-rejection quirk comes from there.
 - [Fmstrat/zenbook-duo-linux](https://github.com/Fmstrat/zenbook-duo-linux)
   (GPL-3.0) — behavioural reference only; no code from it is or may be copied
-  here (license incompatibility with MIT).
+  here.
 
 Kernel-derived constants (USB ids, the HID report bytes from `hid-asus.c`)
 are facts, not code. History before September 2026 is in

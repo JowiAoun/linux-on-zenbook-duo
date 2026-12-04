@@ -120,7 +120,7 @@ out/in) · no errors in `duo log`. Record the date in FEATURES.md.
 
 ## Licensing
 
-MIT. Fmstrat/zenbook-duo-linux is GPL-3.0: read for behaviour, never copy.
-alesya-h/zenbook-duo-2024-ux8406ma-linux is BSD-2-Clause: adapting a snippet
-is allowed with the attribution block in that file; the default is an original
-implementation. Kernel constants are facts.
+GPL-3.0-or-later. Fmstrat/zenbook-duo-linux is GPL-3.0: read for behaviour,
+never copy. alesya-h/zenbook-duo-2024-ux8406ma-linux is BSD-2-Clause:
+adapting a snippet is allowed with the attribution block in that file; the
+default is an original implementation. Kernel constants are facts.
