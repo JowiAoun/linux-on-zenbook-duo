@@ -45,7 +45,7 @@ kept so code comments and the research stay cross-referenced.
 | V14 | udev rules on the pogo keyboard storm | 📄 both upstreams converged on polling; we poll at 1 Hz |
 | V15 | AX211 typical, BE200 possible | 📄 |
 | V16 | VMD could hide the NVMe | ✅ non-issue |
-| V17 | Behind VMD, the NVMe loses interrupts: 30 s disk stalls | ✅ measured on every boot since 2026-08-31, on 6.8 and 7.0; a Linux-only Duo boots with VMD off (2026-11-30), whether that ends the stalls is VERIFY-ON-HW, see [Storage](#storage) |
+| V17 | Behind VMD, the NVMe loses interrupts: 30 s disk stalls | ✅ measured on every boot since 2026-08-31, on 6.8 and 7.0; on a Linux-only Duo, turning VMD off ends them (2026-12-03), see [Storage](#storage) |
 
 ## The keyboard, in detail
 
@@ -355,9 +355,9 @@ to the loops running now, and `duo doctor` says which loops lack it.
   Windows needs VMD on.
 - **VMD off on a Duo** (MEASURED 2026-11-30, BIOS 312, kernel 7.0.0-44): the
   drive moves from `10000:e1:00.0` to `0000:01:00.0`, and the LUKS + LVM
-  install boots the same, with Secure Boot on. Whether the
-  stalls stop is VERIFY-ON-HW: the two boots before it also went their first
-  20 minutes without one, and had 7 and 11 over a day and a half of use.
+  install boots the same, with Secure Boot on. The stalls stopped (MEASURED
+  2026-12-03): none in the 2.5 days and two boots since, where the two boots
+  before it had 7 and 11 in a day and a half of use.
 - `duo doctor` counts the stalls since boot.
 
 ## Dual boot

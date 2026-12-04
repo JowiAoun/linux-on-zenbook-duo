@@ -116,4 +116,5 @@ survives detach. **Anything MUST-fails: power off.** Nothing was written.
 | BitLocker asks for the key every boot | enter it → `manage-bde -protectors -disable C:` → one reboot → `-enable`; persistent loops mean the firmware boot config keeps changing |
 | Second screen dead after a kernel update | boot the previous kernel (GRUB → Advanced), `apt-mark hold` the HWE metapackages, report with `duo report` |
 | Speakers harsh after a boot from Windows | full power-off; `powercfg /h off` in Windows |
+| The disk freezes for 30 s at a time, or the login screen takes minutes; `duo doctor` warns about NVMe requests that waited 30 s | Intel VMD loses the drive's interrupts ([HARDWARE.md, Storage](../HARDWARE.md#storage)). Once no Windows is left on the disk, turn VMD off: F2, F7 for Advanced Mode, Advanced tab, "VMD setup menu". While Windows is on it, leave VMD on |
 | Want Ubuntu gone | from Windows: delete its partitions, extend C:, `mountvol S: /S`, `rd /s S:\EFI\ubuntu`, put Windows Boot Manager first |

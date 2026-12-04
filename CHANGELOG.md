@@ -78,6 +78,9 @@
 - `duo doctor` counts them since boot (`completion polled` in the kernel log)
   and points to [docs/HARDWARE.md](docs/HARDWARE.md#storage), which has the
   cause and the BIOS setting to try
+- Turning VMD off ended the stalls on a Duo with no Windows left on its disk:
+  none in 2.5 days, against 7 to 11 in a day and a half before. The install
+  guide's "If something breaks" table now says when to do it
 
 ### Security
 

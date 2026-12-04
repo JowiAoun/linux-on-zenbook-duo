@@ -92,4 +92,5 @@ Legend: ⛔ = hard gate, do not pass on a failure.
 | ESP damaged / Windows won't boot | §14.4 |
 | BitLocker loops on the recovery key | §14.5 |
 | Second screen dead after kernel update | §14.6 |
+| 30 s disk freezes, slow login (`duo doctor` NVMe warning) | HARDWARE.md, Storage: VMD off, only once Windows is gone |
 | Want Ubuntu gone entirely | §14.1 |
