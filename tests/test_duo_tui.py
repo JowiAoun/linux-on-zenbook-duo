@@ -427,6 +427,9 @@ class RealTerminalTest(unittest.TestCase):
         pid, fd = pty.fork()
         if pid == 0:  # child
             os.environ["TERM"] = "xterm-256color"
+            # A shell starts background jobs with SIGINT ignored, and exec
+            # keeps that, which would leave Ctrl+C dead in here.
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
             os.execv(os.path.join(ROOT, "bin", "duo"), ["duo", "--ascii"])
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         out = b""
@@ -441,7 +444,13 @@ class RealTerminalTest(unittest.TestCase):
                         out += os.read(fd, 65536)
                     except OSError:
                         return
-        drain(3.0)
+        # Wait for the first frame, however long a busy machine takes: a key
+        # pressed before it never reaches the screen.
+        end = time.time() + 60
+        while b"Overview" not in out and time.time() < end:
+            drain(0.2)
+        self.assertIn(b"Overview", out, "the screen never drew")
+        drain(settle)
         for key in keys:
             os.write(fd, key)
             drain(settle)
