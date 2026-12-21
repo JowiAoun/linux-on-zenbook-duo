@@ -60,6 +60,26 @@ jobs:
       - name: committed preset matches the generator
         run: diff <(python3 lib/speaker_dsp.py preset) presets/easyeffects/duo-speakers.json
 
+  # GitHub has no Duo, but it can run the release: another bash, coreutils,
+  # sudo, Python and shellcheck than 24.04.
+  ubuntu-26-04:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    steps:
+      - name: packages
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            git ca-certificates make python3 python3-gi shellcheck sudo kmod pciutils usbutils
+          useradd -m runner
+      - uses: actions/checkout@v5
+      - name: lint
+        run: make lint
+      - name: tests (as root, so the root-only cases run)
+        run: make test
+      - name: system layer dry run on foreign hardware (--force)
+        run: bash system/run.sh --dry-run --force --user runner
+
   nix:
     runs-on: ubuntu-24.04
     steps:
