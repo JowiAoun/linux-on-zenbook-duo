@@ -200,6 +200,35 @@ class LiveProps(unittest.TestCase):
         self.assertEqual(self.props_sent(self.monitors({"is-underscanning": True})),
                          {"underscanning": True})
 
+    def test_hdr_and_the_colour_range_survive_an_apply(self):
+        props = {"color-mode": 1, "supported-color-modes": [0, 1], "rgb-range": 2}
+        self.assertEqual(self.props_sent(self.monitors(props)),
+                         {"color-mode": 1, "rgb-range": 2})
+        self.assertEqual(self.props_sent(self.monitors({"color-mode": 0, "rgb-range": 0})), {})
+
+    def test_a_remembered_setting_the_monitor_lost_is_not_asked_for(self):
+        remembered = {"color-mode": 1, "rgb-range": 2, "underscanning": True}
+        old_gnome = self.monitors({})["HDMI-1"]
+        self.assertEqual(displayctl.usable_props(remembered, old_gnome), {})
+        hdr = self.monitors({"color-mode": 0, "supported-color-modes": [0, 1],
+                             "rgb-range": 1, "is-underscanning": False})["HDMI-1"]
+        self.assertEqual(displayctl.usable_props(remembered, hdr), remembered)
+
+    def test_a_restore_brings_hdr_back(self):
+        # A monitor that was just plugged in is at Mutter's defaults.
+        monitors = self.monitors({"color-mode": 0, "supported-color-modes": [0, 1],
+                                  "is-for-lease": False})
+        live = [(0, 0, 1.0, 0, True, [("HDMI-1", "ACR", "x", "0")], {})]
+        stored = monitors_xml.snapshot(monitors, live, PROPS)
+        stored.logicals[0].monitors[0].color_mode = "bt2100"
+        out = displayctl.build_from_stored(stored, monitors, PROPS)
+        self.assertEqual(out[0][5][0][2], {"color-mode": 1})
+
+    def test_a_leased_headset_stays_leased(self):
+        monitors = self.monitors({"is-for-lease": True})
+        self.assertEqual(displayctl.leases_to_keep([], monitors), [("HDMI-1", "ACR", "x", "0")])
+        self.assertEqual(displayctl.leases_to_keep([], self.monitors({"is-for-lease": False})), [])
+
     def test_nothing_is_asked_of_a_monitor_without_it(self):
         self.assertEqual(self.props_sent(self.monitors({"is-underscanning": False})), {})
         self.assertEqual(self.props_sent(self.monitors({})), {})

@@ -125,8 +125,9 @@ def get_state(p):
 # Per-monitor settings ApplyMonitorsConfig takes, with their D-Bus types.
 # Mutter resets each one that is left out (create_monitor_config_from_variant
 # in src/backends/meta-monitor-manager.c, read on 46.2 and 50.1, 2026-12-21),
-# so every apply has to repeat what is in force.
-PROP_TYPES = {"underscanning": "b"}
+# so every apply has to repeat what is in force. color-mode (HDR) came with
+# GNOME 48 and rgb-range with 49 (same file, tags 48.0 and 49.0).
+PROP_TYPES = {"underscanning": "b", "color-mode": "u", "rgb-range": "u"}
 
 
 def live_props(props):
@@ -135,6 +136,21 @@ def live_props(props):
     out = {}
     if props.get("is-underscanning"):
         out["underscanning"] = True
+    for name in ("color-mode", "rgb-range"):
+        if props.get(name):  # 0 is what leaving it out means
+            out[name] = props[name]
+    return out
+
+
+def usable_props(props, monitor):
+    """The part of a remembered monitor's settings that it still supports."""
+    out = {}
+    if props.get("underscanning") and monitor.get("can_underscan"):
+        out["underscanning"] = True
+    if props.get("color-mode") in (monitor.get("color_modes") or ()):
+        out["color-mode"] = props["color-mode"]
+    if props.get("rgb-range") and monitor.get("rgb_range") is not None:
+        out["rgb-range"] = props["rgb-range"]
     return out
 
 
@@ -161,6 +177,12 @@ def parse_monitors(monitors):
             "modes": parsed_modes,
             "builtin": bool(props.get("is-builtin", False)),
             "underscanning": bool(props.get("is-underscanning", False)),
+            "can_underscan": "is-underscanning" in props,
+            # None on a GNOME that does not report it.
+            "color_mode": props.get("color-mode"),
+            "color_modes": list(props.get("supported-color-modes", ())),
+            "rgb_range": props.get("rgb-range"),
+            "for_lease": props.get("is-for-lease"),
             "apply_props": live_props(props),
         }
     return out
@@ -414,6 +436,14 @@ def with_live_props(logicals, monitors):
             for (x, y, scale, transform, primary, mons) in logicals]
 
 
+def leases_to_keep(logicals, monitors):
+    """Specs of the monitors another program holds (a VR headset), which an
+    apply takes away from it unless it names them again (GNOME 48+)."""
+    used = {c for lm in logicals for (c, _mode, _props) in lm[5]}
+    return [(c, m["vendor"], m["product"], m["serial"])
+            for c, m in monitors.items() if m.get("for_lease") and c not in used]
+
+
 def apply_config(p, serial, logicals, monitors, dry_run=False):
     _require_gi()
     method = METHOD_TEMPORARY
@@ -425,6 +455,7 @@ def apply_config(p, serial, logicals, monitors, dry_run=False):
             print(f"  pos=({lm[0]},{lm[1]}) scale={lm[2]} transform={lm[3]} "
                   f"primary={lm[4]} monitors={[m[0] for m in lm[5]]}")
         return
+    leases = leases_to_keep(logicals, monitors)
     variant = GLib.Variant(
         "(uua(iiduba(ssa{sv}))a{sv})",
         (serial, method,
@@ -432,7 +463,7 @@ def apply_config(p, serial, logicals, monitors, dry_run=False):
            [(c, mode_id, {k: GLib.Variant(PROP_TYPES[k], v) for k, v in props.items()})
             for (c, mode_id, props) in mons])
           for (x, y, scale, transform, primary, mons) in with_live_props(logicals, monitors)],
-         {}))
+         {"monitors-for-lease": GLib.Variant("a(ssss)", leases)} if leases else {}))
     try:
         p.call_sync("ApplyMonitorsConfig", variant, Gio.DBusCallFlags.NONE, -1, None)
     except GLib.Error as e:
@@ -532,17 +563,23 @@ def build_from_stored(config, monitors, properties, drop=()):
         raise DisplayCtlError("the remembered layout enables nothing that is "
                               "connected right now", 2)
     if config.is_mirrored():
-        return monitors_xml.to_apply_logicals(
+        logicals = monitors_xml.to_apply_logicals(
             config, mode_resolver(monitors), drop=drop)
-    return build_config(monitors, monitors_xml.as_logical_monitors(config),
-                        properties, order_connectors(want),
-                        prefer_modes=config.modes())
+    else:
+        logicals = build_config(monitors, monitors_xml.as_logical_monitors(config),
+                                properties, order_connectors(want),
+                                prefer_modes=config.modes())
+    remembered = monitors_xml.stored_props(config)
+    return [(x, y, scale, transform, primary,
+             [(c, mode_id, usable_props(remembered.get(c, {}), monitors.get(c, {})))
+              for (c, mode_id, _props) in mons])
+            for (x, y, scale, transform, primary, mons) in logicals]
 
 
 def remember_current(p, quiet=False):
     """Record the layout Mutter is running as the one for this monitor set."""
-    _serial, monitors_raw, logical_raw, _properties = get_state(p)
-    config = monitors_xml.snapshot(parse_monitors(monitors_raw), logical_raw)
+    _serial, monitors_raw, logical_raw, properties = get_state(p)
+    config = monitors_xml.snapshot(parse_monitors(monitors_raw), logical_raw, properties)
     if not config.logicals:
         return False
     try:
@@ -555,15 +592,15 @@ def remember_current(p, quiet=False):
     return changed
 
 
-def layout_show(monitors, logical_monitors, enabled, key, docked):
-    live = monitors_xml.snapshot(monitors, logical_monitors)
+def layout_show(monitors, logical_monitors, properties, enabled, key, docked):
+    live = monitors_xml.snapshot(monitors, logical_monitors, properties)
     print("monitor set : " + " · ".join(
         monitors_xml.Spec(*spec).describe() for spec in key))
     print("on screen   : " + live.describe())
     print("mode        : " + (detect_layout(monitors, logical_monitors, enabled,
                                             docked) or "custom"))
     try:
-        stored = monitors_xml.stored_for(key)
+        stored = monitors_xml.stored_for(key, live.layout_mode)
     except monitors_xml.FormatError as e:
         print(f"remembered  : cannot tell — {e}")
         return 0
@@ -601,7 +638,7 @@ def cmd_layout(argv):
     docked = dock.keyboard_docked()
 
     if verb == "show":
-        return layout_show(monitors, logical_raw, enabled, key, docked)
+        return layout_show(monitors, logical_raw, properties, enabled, key, docked)
     if verb == "forget":
         if monitors_xml.forget(key):
             print("layout: forgotten for this monitor set — GNOME's own default "

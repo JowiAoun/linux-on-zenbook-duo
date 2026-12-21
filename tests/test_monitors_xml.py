@@ -6,10 +6,12 @@ remembered monitor set. Hence the parse of mutter's own documented example,
 the round-trip tests, and the guard in save().
 """
 
+import hashlib
 import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "lib"))
 import monitors_xml as mx  # noqa: E402
@@ -343,13 +345,13 @@ class OnDisk(unittest.TestCase):
 
     def test_missing_file_reads_as_an_empty_store(self):
         self.assertEqual(mx.load(self.path).configurations, [])
-        self.assertIsNone(mx.stored_for((), self.path))
+        self.assertIsNone(mx.stored_for((), file_path=self.path))
 
     def test_remember_then_read_back(self):
         config = self.config()
         self.assertTrue(mx.remember(config, self.path))
         self.assertFalse(mx.remember(config, self.path), "second time changes nothing")
-        stored = mx.stored_for(config.key(), self.path)
+        stored = mx.stored_for(config.key(), file_path=self.path)
         self.assertIsNotNone(stored)
         self.assertEqual(stored.shape(), config.shape())
         self.assertEqual(oct(os.stat(self.path).st_mode & 0o777), "0o644")
@@ -460,6 +462,133 @@ class Replay(unittest.TestCase):
             replayed).shape(), stored.shape())
 
 
+# The layout Mutter 50.1's own writer produces (append_monitors and
+# generate_config_xml in meta-monitor-config-store.c, read 2026-12-21).
+GNOME_50 = """<monitors version="2">
+  <configuration>
+    <layoutmode>logical</layoutmode>
+    <logicalmonitor>
+      <x>0</x>
+      <y>0</y>
+      <scale>1</scale>
+      <primary>yes</primary>
+      <monitor>
+        <monitorspec>
+          <connector>HDMI-1</connector>
+          <vendor>ACR</vendor>
+          <product>KA272</product>
+          <serial>0x20918938</serial>
+        </monitorspec>
+        <mode>
+          <width>1920</width>
+          <height>1080</height>
+          <rate>60.000</rate>
+        </mode>
+        <rgbrange>full</rgbrange>
+        <colormode>bt2100</colormode>
+        <maxbpc>10</maxbpc>
+      </monitor>
+    </logicalmonitor>
+    <disabled>
+      <monitorspec>
+        <connector>DP-1</connector>
+        <vendor>HVR</vendor>
+        <product>Headset</product>
+        <serial>1</serial>
+      </monitorspec>
+    </disabled>
+    <forlease>
+      <monitorspec>
+        <connector>DP-1</connector>
+        <vendor>HVR</vendor>
+        <product>Headset</product>
+        <serial>1</serial>
+      </monitorspec>
+    </forlease>
+  </configuration>
+</monitors>
+"""
+
+
+class Gnome50(unittest.TestCase):
+    def live(self, layout_mode=1, **props):
+        """What the same machine reports over D-Bus on GNOME 50."""
+        acer = monitor("HDMI-1", ACER, [mode(1920, 1080, 60.0)])
+        acer.update({"for_lease": False, "color_mode": 0, "rgb_range": 1}, **props)
+        headset = monitor("DP-1", ("HVR", "Headset", "1"))
+        headset.update({"for_lease": True, "color_mode": 0, "rgb_range": 1})
+        return mx.snapshot({"HDMI-1": acer, "DP-1": headset},
+                           [logical(0, 0, 1.0, ["HDMI-1"], primary=True, ident=ACER)],
+                           {"layout-mode": layout_mode})
+
+    def test_mutters_own_file_comes_back_byte_for_byte(self):
+        self.assertEqual(mx.render(mx.parse(GNOME_50)), GNOME_50)
+
+    def test_recording_the_same_layout_changes_nothing(self):
+        store = mx.parse(GNOME_50)
+        self.assertFalse(store.replace(self.live(color_mode=1, rgb_range=2)))
+        self.assertEqual(mx.render(store), GNOME_50)
+
+    def test_hdr_turned_off_is_recorded_as_off(self):
+        store = mx.parse(GNOME_50)
+        self.assertTrue(store.replace(self.live()))
+        text = mx.render(store)
+        self.assertNotIn("colormode", text)
+        self.assertNotIn("rgbrange", text)
+        self.assertIn("<maxbpc>10</maxbpc>", text)
+
+    def test_a_layout_in_the_other_layout_mode_is_a_separate_entry(self):
+        store = mx.parse(GNOME_50)
+        physical = self.live(layout_mode=2)
+        self.assertIsNone(store.find(physical.key(), "physical"))
+        self.assertTrue(store.replace(physical))
+        self.assertEqual([c.layout_mode for c in store.configurations],
+                         ["logical", "physical"])
+
+    def test_an_entry_from_before_the_upgrade_is_found_and_replaced(self):
+        store = mx.parse(GNOME_50.replace("    <layoutmode>logical</layoutmode>\n", ""))
+        self.assertIsNotNone(store.find(self.live().key(), "logical"))
+        store.replace(self.live())
+        self.assertEqual([c.layout_mode for c in store.configurations], ["logical"])
+
+    def test_gnome_46_gets_no_element_it_does_not_know(self):
+        config = mx.snapshot({"eDP-1": monitor("eDP-1")},
+                             [logical(0, 0, 2.0, ["eDP-1"])], {"layout-mode": 1})
+        text = mx.render(mx.Store([config]))
+        for tag in ("layoutmode", "colormode", "forlease"):
+            self.assertNotIn(tag, text)
+
+    def test_the_stored_settings_are_named_for_the_apply(self):
+        config = mx.parse(GNOME_50).configurations[0]
+        self.assertEqual(mx.stored_props(config),
+                         {"HDMI-1": {"color-mode": 1, "rgb-range": 2}})
+
+
+class LoginScreenPath(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+
+    def test_gdm_50_reads_the_seats_own_folder(self):
+        os.makedirs(os.path.join(self.home, "seat0", "config"))
+        with mock.patch("pwd.getpwnam", return_value=mock.Mock(pw_dir=self.home)):
+            self.assertEqual(mx.gdm_monitors_path(()),
+                             os.path.join(self.home, "seat0", "config", "monitors.xml"))
+        with mock.patch("pwd.getpwnam", side_effect=KeyError):
+            self.assertEqual(mx.gdm_monitors_path((self.home,)),
+                             os.path.join(self.home, "seat0", "config", "monitors.xml"))
+
+    def test_gdm_46_reads_the_accounts_own(self):
+        with mock.patch("pwd.getpwnam", return_value=mock.Mock(pw_dir=self.home)):
+            self.assertEqual(mx.gdm_monitors_path(()),
+                             os.path.join(self.home, ".config", "monitors.xml"))
+
+    def test_no_gdm_is_none(self):
+        with mock.patch("pwd.getpwnam", side_effect=KeyError):
+            self.assertIsNone(mx.gdm_monitors_path((self.home,)))
+
+
 class LoginScreen(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -482,6 +611,26 @@ class LoginScreen(unittest.TestCase):
         with open(self.theirs, "w") as f:
             f.write("x")
         self.assertEqual(mx.login_screen_state(self.ours), "in step")
+
+    def test_a_folder_only_the_greeter_can_open_is_judged_by_the_stamp(self):
+        stamp = os.path.join(self.tmp.name, "stamp")
+        with open(self.ours, "w") as f:
+            f.write("x")
+        real_open = open
+
+        def closed(name, *args, **kwargs):
+            if name == self.theirs:
+                raise PermissionError(name)
+            return real_open(name, *args, **kwargs)
+        with mock.patch.object(mx, "LOGIN_STAMP", stamp), \
+             mock.patch("builtins.open", closed):
+            self.assertEqual(mx.login_screen_state(self.ours), "not installed")
+            with real_open(stamp, "w") as f:
+                f.write(hashlib.sha256(b"x").hexdigest() + "\n")
+            self.assertEqual(mx.login_screen_state(self.ours), "in step")
+            with real_open(self.ours, "w") as f:
+                f.write("y")
+            self.assertEqual(mx.login_screen_state(self.ours), "out of step")
 
     def test_no_display_manager_is_not_an_error(self):
         mx.gdm_monitors_path = lambda: None

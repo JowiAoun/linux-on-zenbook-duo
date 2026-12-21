@@ -239,12 +239,12 @@ class Watcher:
             # verb that records, and it records at the moment it runs.
             return GLib.SOURCE_REMOVE
         try:
-            _serial, monitors_raw, logical_raw, _properties = displayctl.get_state(
+            _serial, monitors_raw, logical_raw, properties = displayctl.get_state(
                 self.proxy())
         except displayctl.DisplayCtlError:
             return GLib.SOURCE_REMOVE  # the next converge will come back to this
         config = monitors_xml.snapshot(displayctl.parse_monitors(monitors_raw),
-                                       logical_raw)
+                                       logical_raw, properties)
         if not config.logicals:
             return GLib.SOURCE_REMOVE
         try:
@@ -320,7 +320,8 @@ class Watcher:
         again. Most refusals pass: Mutter answers "stale information" when the
         monitors changed since the state was read."""
         try:
-            stored = monitors_xml.stored_for(self._topology)
+            stored = monitors_xml.stored_for(
+                self._topology, monitors_xml.live_layout_mode(monitors, properties))
         except (monitors_xml.FormatError, OSError) as e:
             if not self._announced_memory_error:
                 self._announced_memory_error = True

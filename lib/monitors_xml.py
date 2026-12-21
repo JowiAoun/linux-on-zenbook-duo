@@ -29,6 +29,9 @@ is the whole point:
 
 Format: version 2, as documented in mutter's
 `src/backends/meta-monitor-config-store.c` (read 2026-09-12, gnome-46 branch).
+GNOME 47 added `<layoutmode>`, 48 `<colormode>` (HDR) & `<forlease>`: read
+from the same file at tags 47.0, 48.0, 49.0 and Ubuntu's 50.1, 2026-12-21.
+Older releases skip elements they do not know, with a warning in the journal.
 Written to match that file's own writer, because Mutter's parser is strict:
 element order inside `<logicalmonitor>`, `<rate>` as `%.3f` (it matches a
 stored mode against a live one with a 0.001 Hz tolerance), `<transform>`
@@ -44,13 +47,14 @@ Caveats, both documented rather than worked around:
     from memory when GNOME Settings persists a layout, so entries added here
     afterwards can be dropped by that rewrite. They are recorded again the
     next time that monitor set is seen.
-  * A monitor's `maxbpc`/`rgbrange` and a logical monitor's `presentation`
-    flag are not exposed by GetCurrentState, so they are carried over from the
-    entry being replaced instead of being re-derived.
+  * A monitor's `maxbpc` and a logical monitor's `presentation` flag are not
+    exposed by GetCurrentState, so they are carried over from the entry being
+    replaced instead of being re-derived. So is `rgbrange` before GNOME 49.
 
 stdlib only, so the layout maths stays testable without PyGObject.
 """
 
+import hashlib
 import os
 import sys
 import tempfile
@@ -65,6 +69,19 @@ VERSION = "2"
 # MetaMonitorTransform: 0-3 are the rotations, +4 is the flipped variant.
 ROTATIONS = ("normal", "left", "upside_down", "right")
 FLIPPED = 4
+
+
+# D-Bus numbers and the words Mutter writes for them (MetaLogicalMonitorLayoutMode,
+# MetaColorMode, MetaOutputRGBRange; 50.1). The first of the last two is the
+# default, which Mutter leaves out of the file.
+LAYOUT_MODES = {1: "logical", 2: "physical"}
+COLOR_MODES = {0: "default", 1: "bt2100", 2: "sdr-native"}
+RGB_RANGES = {1: "auto", 2: "full", 3: "limited"}
+
+
+def number_of(words, word):
+    """The D-Bus number for `word`, or None."""
+    return next((n for n, w in words.items() if w == word), None)
 
 
 def path():
@@ -128,11 +145,16 @@ class Mode:
 class MonitorEntry:
     """One monitor inside a logical monitor: its identity, mode and extras."""
 
-    def __init__(self, spec, mode, underscanning=False, extras=()):
+    def __init__(self, spec, mode, underscanning=False, extras=(),
+                 color_mode=None, rgb_range=None):
         self.spec, self.mode = spec, mode
         self.underscanning = bool(underscanning)
+        # Words from COLOR_MODES and RGB_RANGES. None is "nobody said", which
+        # is what lets an older entry's value be carried over, while a
+        # reported default replaces it.
+        self.color_mode, self.rgb_range = color_mode, rgb_range
         # Raw XML fragments for elements GetCurrentState cannot tell us about
-        # (maxbpc, rgbrange): preserved verbatim across a rewrite.
+        # (maxbpc): preserved verbatim across a rewrite.
         self.extras = list(extras)
 
 
@@ -153,9 +175,13 @@ class Logical:
 
 
 class Configuration:
-    def __init__(self, logicals=(), disabled=()):
+    def __init__(self, logicals=(), disabled=(), layout_mode=None, for_lease=()):
         self.logicals = list(logicals)
         self.disabled = list(disabled)
+        self.layout_mode = layout_mode  # "logical", "physical" or not stated
+        # Monitors handed to another program, a VR headset for one. Mutter
+        # lists them under <disabled> too, so they do not change the key.
+        self.for_lease = list(for_lease)
 
     def specs(self):
         out = [m.spec for lm in self.logicals for m in lm.monitors]
@@ -163,8 +189,21 @@ class Configuration:
         return out
 
     def key(self):
-        """The monitor set this configuration is for (mutter's config key)."""
+        """The monitor set this configuration is for.
+
+        Mutter's own key also holds the layout mode since GNOME 47, so one set
+        can have two entries: see fits().
+        """
         return tuple(sorted(tuple(s) for s in self.specs()))
+
+    def fits(self, key, layout_mode=None):
+        """Whether this is the entry for that set in that layout mode.
+
+        Positions are counted in other units in the other mode, so such an
+        entry must not be used or replaced. One that does not say fits both.
+        """
+        return self.key() == key and (
+            layout_mode is None or self.layout_mode in (None, layout_mode))
 
     def enabled_connectors(self):
         return [c for lm in self.logicals for c in lm.connectors]
@@ -218,20 +257,20 @@ class Store:
         # rewrite never drops a setting this module does not model.
         self.extra = list(extra)
 
-    def find(self, key):
-        for config in self.configurations:
-            if config.key() == key:
-                return config
-        return None
+    def find(self, key, layout_mode=None):
+        fitting = [c for c in self.configurations if c.fits(key, layout_mode)]
+        # One that names the mode beats one that leaves it open.
+        fitting.sort(key=lambda c: c.layout_mode != layout_mode)
+        return fitting[0] if fitting else None
 
     def replace(self, config):
         """Put `config` in, replacing any entry for the same monitor set.
 
         Returns True if the store changed.
         """
-        key = config.key()
+        found = self.find(config.key(), config.layout_mode)
         for i, existing in enumerate(self.configurations):
-            if existing.key() != key:
+            if existing is not found:
                 continue
             # Carry over BEFORE comparing. A fresh snapshot never has the
             # maxbpc/presentation bits, so compared raw it differed from an
@@ -252,15 +291,24 @@ class Store:
 
 
 def _carry_over(old, new):
-    """Keep what GetCurrentState cannot see: maxbpc, rgbrange, presentation."""
-    old_extras = {m.spec.connector: m.extras for lm in old.logicals
-                  for m in lm.monitors}
+    """Keep what GetCurrentState did not say: maxbpc and presentation on every
+    release, the rest on the ones that do not report it."""
+    old_monitors = {m.spec.connector: m for lm in old.logicals
+                    for m in lm.monitors}
+    if new.layout_mode is None:
+        new.layout_mode = old.layout_mode
     old_presentation = {tuple(sorted(lm.connectors)): lm.presentation
                         for lm in old.logicals}
     for lm in new.logicals:
         for m in lm.monitors:
-            if not m.extras:
-                m.extras = list(old_extras.get(m.spec.connector, ()))
+            was = old_monitors.get(m.spec.connector)
+            if was is None:
+                continue
+            m.extras = m.extras or list(was.extras)
+            if m.color_mode is None:
+                m.color_mode = was.color_mode
+            if m.rgb_range is None:
+                m.rgb_range = was.rgb_range
         if not lm.presentation:
             lm.presentation = old_presentation.get(
                 tuple(sorted(lm.connectors)), False)
@@ -283,6 +331,17 @@ def _bool(element, tag):
     return _text(element, tag, "no") == "yes"
 
 
+def _word(element, tag, words):
+    """The element's text when it is one of `words`, else None."""
+    text = _text(element, tag)
+    return text if text in words.values() else None
+
+
+def _parse_specs(configuration, tag):
+    return [_parse_spec(s) for el in configuration.findall(tag)
+            for s in el.findall("monitorspec")]
+
+
 def _parse_spec(element):
     return Spec(_text(element, "connector", ""), _text(element, "vendor", ""),
                 _text(element, "product", ""), _text(element, "serial", ""))
@@ -299,10 +358,12 @@ def _parse_monitor(element):
                     variable=_text(mode_el, "ratemode") == "variable")
     extras = [ET.tostring(child, encoding="unicode").strip()
               for child in element
-              if child.tag in ("maxbpc", "rgbrange")]
+              if child.tag == "maxbpc"]
     spec_el = element.find("monitorspec")
     spec = _parse_spec(spec_el) if spec_el is not None else Spec("")
-    return MonitorEntry(spec, mode, _bool(element, "underscanning"), extras)
+    return MonitorEntry(spec, mode, _bool(element, "underscanning"), extras,
+                        _word(element, "colormode", COLOR_MODES),
+                        _word(element, "rgbrange", RGB_RANGES))
 
 
 def _parse_logical(element):
@@ -338,11 +399,10 @@ def parse(text):
             extra.append(ET.tostring(child, encoding="unicode").strip())
             continue
         logicals = [_parse_logical(lm) for lm in child.findall("logicalmonitor")]
-        disabled = []
-        for disabled_el in child.findall("disabled"):
-            disabled.extend(_parse_spec(s)
-                            for s in disabled_el.findall("monitorspec"))
-        configurations.append(Configuration(logicals, disabled))
+        configurations.append(Configuration(
+            logicals, _parse_specs(child, "disabled"),
+            _word(child, "layoutmode", LAYOUT_MODES),
+            _parse_specs(child, "forlease")))
     return Store(configurations, extra)
 
 
@@ -372,6 +432,10 @@ def _monitor_xml(monitor):
         out.append("        </mode>")
     if monitor.underscanning:
         out.append("        <underscanning>yes</underscanning>")
+    if monitor.rgb_range not in (None, "auto"):
+        out.append(f"        <rgbrange>{monitor.rgb_range}</rgbrange>")
+    if monitor.color_mode not in (None, "default"):
+        out.append(f"        <colormode>{monitor.color_mode}</colormode>")
     out.extend(f"        {fragment}" for fragment in monitor.extras)
     out.append("      </monitor>")
     return out
@@ -400,13 +464,16 @@ def _logical_xml(logical):
 
 def render_configuration(config):
     out = ["  <configuration>"]
+    if config.layout_mode:
+        out.append(f"    <layoutmode>{config.layout_mode}</layoutmode>")
     for logical in config.logicals:
         out.extend(_logical_xml(logical))
-    if config.disabled:
-        out.append("    <disabled>")
-        for spec in config.disabled:
-            out.extend(_spec_xml(spec, "      "))
-        out.append("    </disabled>")
+    for tag, specs in (("disabled", config.disabled), ("forlease", config.for_lease)):
+        if specs:
+            out.append(f"    <{tag}>")
+            for spec in specs:
+                out.extend(_spec_xml(spec, "      "))
+            out.append(f"    </{tag}>")
     out.append("  </configuration>")
     return "\n".join(out)
 
@@ -422,11 +489,22 @@ def render(store):
 
 # ── the live layout, as a configuration ──────────────────────────────────────
 
-def snapshot(monitors, logical_monitors):
+def live_layout_mode(monitors, properties):
+    """The layout mode to write down, or None where the file has no word for it.
+
+    GNOME 46 reports the mode too, but warns about <layoutmode> in the file.
+    A monitor that says whether it is leased means GNOME 48 or later.
+    """
+    if all(mon.get("for_lease") is None for mon in monitors.values()):
+        return None
+    return LAYOUT_MODES.get((properties or {}).get("layout-mode"))
+
+
+def snapshot(monitors, logical_monitors, properties=None):
     """Build a Configuration from what Mutter reports it is running.
 
-    `monitors` is displayctl.parse_monitors output; `logical_monitors` is the
-    raw GetCurrentState list. Every connected monitor ends up either in a
+    `monitors` is displayctl.parse_monitors output; `logical_monitors` and
+    `properties` are raw from GetCurrentState. Every connected monitor ends up either in a
     logical monitor or in <disabled>, which is what makes the result's key the
     key for this monitor set.
     """
@@ -445,12 +523,16 @@ def snapshot(monitors, logical_monitors):
                     break
             entries.append(MonitorEntry(
                 Spec(connector, vendor, product, serial), mode,
-                mon.get("underscanning", False)))
+                mon.get("underscanning", False),
+                color_mode=COLOR_MODES.get(mon.get("color_mode")),
+                rgb_range=RGB_RANGES.get(mon.get("rgb_range"))))
         logicals.append(Logical(x, y, scale, transform, primary, False, entries))
     enabled = {c for lm in logicals for c in lm.connectors}
     disabled = [Spec(connector, mon["vendor"], mon["product"], mon["serial"])
                 for connector, mon in monitors.items() if connector not in enabled]
-    return Configuration(logicals, disabled)
+    for_lease = [spec for spec in disabled if monitors[spec.connector].get("for_lease")]
+    return Configuration(logicals, disabled, live_layout_mode(monitors, properties),
+                         for_lease)
 
 
 def topology(monitors):
@@ -470,6 +552,24 @@ def as_logical_monitors(config):
     return [(lm.x, lm.y, lm.scale, lm.transform, lm.primary,
              [tuple(m.spec) for m in lm.monitors], {})
             for lm in config.logicals]
+
+
+def stored_props(config):
+    """connector -> what a stored layout says about that monitor, in
+    ApplyMonitorsConfig's names. A monitor that was just plugged in is at
+    Mutter's defaults, so its live state cannot be what decides."""
+    out = {}
+    for lm in config.logicals:
+        for m in lm.monitors:
+            props = {}
+            if m.underscanning:
+                props["underscanning"] = True
+            for name, words, word in (("color-mode", COLOR_MODES, m.color_mode),
+                                      ("rgb-range", RGB_RANGES, m.rgb_range)):
+                if word is not None:
+                    props[name] = number_of(words, word)
+            out[m.spec.connector] = props
+    return out
 
 
 def to_apply_logicals(config, resolve_mode, drop=()):
@@ -507,7 +607,12 @@ def to_apply_logicals(config, resolve_mode, drop=()):
 
 # ── the file ─────────────────────────────────────────────────────────────────
 
-def gdm_monitors_path():
+# What the root helper last gave a login screen whose folder only the login
+# screen can read: a SHA-256, readable by everyone.
+LOGIN_STAMP = "/var/lib/zenduo/login-layout.sha256"
+
+
+def gdm_monitors_path(places=("/var/lib/gdm3", "/var/lib/gdm")):
     """Where the login screen keeps its own copy, or None if there is no GDM.
 
     GDM runs its own session with its own Mutter, so the greeter reads a
@@ -515,13 +620,23 @@ def gdm_monitors_path():
     is why the password prompt appeared on the laptop panel while the user was
     looking at an external monitor. Ubuntu's account has /var/lib/gdm3 as its
     home, Fedora's /var/lib/gdm, so ask the account rather than guessing.
+
+    From GDM 50 on the greeter runs as an account made up at each start, with
+    its settings in <that folder>/seat0/config. The gdm account is still there
+    on Ubuntu, but nothing reads its .config any more. (daemon/
+    gdm-launch-environment.c in Ubuntu's 50.3-0ubuntu0.2, read 2026-12-21.)
     """
+    home = None
     try:
         import pwd
         home = pwd.getpwnam("gdm").pw_dir
     except (ImportError, KeyError):
-        return None
-    return os.path.join(home, ".config", "monitors.xml")
+        pass
+    for place in ([home] if home else []) + list(places):
+        config = os.path.join(place, "seat0", "config")
+        if os.path.isdir(config):
+            return os.path.join(config, "monitors.xml")
+    return os.path.join(home, ".config", "monitors.xml") if home else None
 
 
 def login_screen_state(file_path=None):
@@ -530,13 +645,20 @@ def login_screen_state(file_path=None):
     if gdm is None:
         return None
     try:
-        with open(gdm) as f:
-            theirs = f.read()
+        with open(gdm, "rb") as f:
+            theirs = hashlib.sha256(f.read()).hexdigest()
+    except PermissionError:
+        # The GDM 50 greeter's folder. The helper leaves word of what it put there.
+        try:
+            with open(LOGIN_STAMP) as f:
+                theirs = f.read().strip()
+        except OSError:
+            return "not installed"
     except OSError:
         return "not installed"
     try:
-        with open(file_path or path()) as f:
-            ours = f.read()
+        with open(file_path or path(), "rb") as f:
+            ours = hashlib.sha256(f.read()).hexdigest()
     except OSError:
         return "out of step"
     return "in step" if theirs == ours else "out of step"
@@ -596,8 +718,8 @@ def remember(config, file_path=None):
     return True
 
 
-def stored_for(key, file_path=None):
-    return load(file_path or path()).find(key)
+def stored_for(key, layout_mode=None, file_path=None):
+    return load(file_path or path()).find(key, layout_mode)
 
 
 def forget(key, file_path=None):
