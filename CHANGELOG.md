@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Smaller fixes
+
+- underscan set in GNOME Settings survives a dock, an undock & `duo layout`
+- a remembered layout Mutter refuses is tried 3 times. Before, it was given
+  up at once and the fallback layout was remembered in its place
+- the speaker amp warning is shown once you log in. It was only tried during
+  boot, when there is no session to show it
+- a second `sudo ./install.sh --system` reports the CLI as up to date
+- `duo features` prints one line per feature when the amp check is missing
+- the installer finishes when udev cannot reload its rules
+- `duo fn-map` asks for the bare key, which is what it listens for
+
 ### The license is now GPL-3.0-or-later
 
 - the project moves from MIT to GPL-3.0-or-later. Anyone who shares a
