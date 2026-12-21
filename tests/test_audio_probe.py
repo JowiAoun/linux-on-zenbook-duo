@@ -45,6 +45,12 @@ class BluetoothTest(unittest.TestCase):
         self.assertEqual(out[0]["description"], "Buds?]0;owned??2J?x?y")
         self.assertEqual(out[0]["profile"], "a2dp-sink")
 
+    def test_a_failed_command_says_why(self):
+        # wpctl and busctl explain themselves on stderr, which was dropped: the
+        # message was always "wpctl set-profile failed".
+        self.assertEqual(ap.run(["sh", "-c", "echo out; echo why >&2; exit 3"]), (3, "why\n"))
+        self.assertEqual(ap.run(["sh", "-c", "echo out; echo noise >&2"]), (0, "out\n"))
+
     def test_a_headset_profile_is_named_and_flagged(self):
         out = ap.bluetooth_profiles([device("bluez_card.x", "EarFun Air Pro 4", HEADSET)])
         self.assertEqual(len(out), 1)
