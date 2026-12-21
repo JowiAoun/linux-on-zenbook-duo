@@ -43,7 +43,7 @@ that is how the media keys were dead while the log said they worked.
 
 No EC, keyboard-MCU or panel firmware from Linux. No `--no-sandbox`, no
 `chmod 4755` shortcuts either; the project's answer to a permission problem
-is the udev rule and the 50-line helper.
+is the udev rule and the small root helper.
 
 ## Layout and how to check your work
 

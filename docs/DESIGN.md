@@ -12,7 +12,7 @@ Two halves, one CLI, and a screen on top of the CLI.
   from systemd user units. Knobs come from `~/.config/zenduo/zenduo.conf`,
   handed to the daemons as environment by `duo`, so the home-manager module
   can set exactly the same values on its units.
-- **The only privileged code** is `helper/zenduo-helper`: two verbs, every
+- **The only privileged code** is `helper/zenduo-helper`: three verbs, every
   byte of input validated, granted by a sudoers rule scoped to that one path
   for one account. The HID work runs unprivileged through a udev `uaccess`
   ACL on the keyboard's hidraw nodes.

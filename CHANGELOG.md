@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Ubuntu 26.04 LTS (GNOME 50)
+
+Ubuntu 24.04 keeps working as before. After an upgrade to 26.04, run
+`sudo ./install.sh --system` again.
+
+- the login screen gets the remembered layouts on GDM 50, which reads them from
+  a new place. The root helper also accepts the file GNOME 50 writes. It
+  refused every one, because GNOME 47 and later add `<layoutmode>`
+- HDR & the colour range stay as you set them after a dock, an undock &
+  `duo layout`. Mutter resets both when an apply leaves them out
+- HDR, leased monitors (VR headsets) & the layout mode are kept in
+  `monitors.xml` when a layout is remembered
+- `./uninstall.sh --system` tidies the old and the new login screen folder
+- CI runs the lint, the tests & the installer's dry run on 26.04 too
+
 ### Smaller fixes
 
 - underscan set in GNOME Settings survives a dock, an undock & `duo layout`

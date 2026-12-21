@@ -51,7 +51,9 @@ is in [docs/FEATURES.md](docs/FEATURES.md).
   `org.gnome.Mutter.DisplayConfig`, the same API GNOME Settings uses; GNOME 46
   or newer for touch mapping). Keyboard, backlight, battery and audio work on
   any desktop. Other compositors are on the roadmap (docs/PLAN.md, phase N).
-- **Tested on Ubuntu 24.04.4 LTS.** The installer also knows Fedora and Arch
+- **Tested on Ubuntu 24.04.4 LTS.** 26.04 LTS (GNOME 50) is supported by the
+  code & tested in containers, with a headless Mutter 50. The full install has
+  not run on a Duo with 26.04 yet. The installer also knows Fedora and Arch
   package names, untested — see [docs/PLAN.md](docs/PLAN.md) phase M.
 
 ## Install
@@ -69,7 +71,7 @@ That does two things, both idempotent (a second run reports "up to date"):
    tooling needs (`python3-gi`, `iio-sensor-proxy`, `inotify-tools`, …), on
    Ubuntu keeps the HWE kernel plus the GA kernel as a fallback, adds
    `i915.enable_psr=0` to GRUB, puts `duo` and `duo-cli` in `/usr/local/bin`, installs
-   the udev rules that let the keyboard tooling run unprivileged, a 50-line
+   the udev rules that let the keyboard tooling run unprivileged, a small
    root helper with a sudoers rule scoped to that one binary, the libinput
    palm-rejection quirk, and the speaker-amp reporter.
 2. **User half** (you, no root): writes `~/.config/zenduo/zenduo.conf`,
@@ -190,6 +192,10 @@ the sign-in prompt used to sit on the laptop panel regardless. After a layout
 changes, the same layouts are installed for it (`LOGIN_SCREEN_LAYOUT=1`, via
 the root helper — the greeter's own file is kept as
 `monitors.xml.zenduo-backup` and `./uninstall.sh --system` puts it back).
+On Ubuntu 24.04 that copy is `/var/lib/gdm3/.config/monitors.xml`. On 26.04 it
+is `/var/lib/gdm3/seat0/config/monitors.xml`. After an upgrade, run
+`sudo ./install.sh --system` again: the helper from before does not accept the
+file GNOME 50 writes.
 
 Two things are deliberately not remembered: a layout you nudged with
 `duo top/bottom/both/toggle` or the second-screen key, because those lapse at
@@ -391,7 +397,7 @@ bin/duo                  the screen (python, curses); `duo <command>` runs `duo-
 lib/duo_tui.py           the screen's views; lib/duo_model.py reads for it and acts through duo-cli
 lib/*.py                 the daemons and helpers (python3, stdlib + PyGObject for Mutter)
 lib/conf.sh              the config-file reader
-helper/zenduo-helper     the ONLY root code: two validated verbs, 50 lines
+helper/zenduo-helper     the ONLY root code: three validated verbs
 system/                  the root half: idempotent scripts + lib.sh, run by install.sh
 systemd/user/            the duo-* user units install.sh copies into place
 config/                  annotated zenduo.conf example

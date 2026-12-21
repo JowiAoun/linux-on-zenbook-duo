@@ -145,6 +145,28 @@ kept so code comments and the research stay cross-referenced.
   (`TOUCH_MAPPING=1`), `duo set-tablet-mapping` by hand. `--identify` asks you
   to touch the bottom screen and reads each controller's interrupt count in
   `/proc/interrupts`, which tells them apart with no root and no change.
+- **Layouts on GNOME 47 and later.** Mutter's `monitors.xml` is still version
+  2 but gained elements: `<layoutmode>` in 47, `<colormode>` (HDR) and
+  `<forlease>` in 48 (read from `src/backends/meta-monitor-config-store.c` at
+  tags 47.0, 48.0, 49.0 and Ubuntu's 46.2 and 50.1, 2026-12-21). The layout mode
+  is part of Mutter's key, so one monitor set can have a `logical` and a
+  `physical` entry. A file from Ubuntu 24.04 names no mode: Mutter 50.1 rewrote
+  one at start as two entries, `physical` with the panels 1800 apart and
+  `logical` with them 900 apart (measured headless in a container, 2026-12-21).
+- **HDR and colour range on GNOME 48 and later.** `ApplyMonitorsConfig` takes
+  `color-mode` (48) and `rgb-range` (49) per monitor and resets each one that is
+  left out, so every apply has to repeat them (read from
+  `meta-monitor-manager.c`, same tags). `rgb-range` was measured on a headless
+  Mutter 50.1 to survive our applies. HDR itself is **VERIFY-ON-HW**: a virtual
+  monitor does not offer it.
+- **The login screen on GDM 50.** The greeter runs as an account GDM makes up at
+  each start, and reads `/var/lib/gdm3/seat0/config/monitors.xml`. GDM hands
+  that folder to the account at every start, mode 0700, and copies the old
+  `/var/lib/gdm3/.config` there once (`daemon/gdm-launch-environment.c` in
+  Ubuntu's 50.3-0ubuntu0.2, read 2026-12-21). The helper writes there as the
+  folder's owner and leaves a checksum in `/var/lib/zenduo`, so `duo layout
+  show` can tell whether the two are in step. Tested with a stand-in folder in a
+  26.04 container. A real greeter is **VERIFY-ON-HW**.
 - **Brightness keys on GNOME 49 and later.** GNOME 49 moved backlight control
   from gnome-settings-daemon into Mutter and removed
   `org.gnome.SettingsDaemon.Power.Screen`. On GNOME Shell 50.4 the old call
