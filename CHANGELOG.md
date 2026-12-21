@@ -5,6 +5,8 @@
 ### Smaller fixes
 
 - underscan set in GNOME Settings survives a dock, an undock & `duo layout`
+- `duo layout extend` works with 2 external monitors that were both off.
+  They were put on the same spot, which Mutter refuses
 - a remembered layout Mutter refuses is tried 3 times. Before, it was given
   up at once and the fallback layout was remembered in its place
 - the speaker amp warning is shown once you log in. It was only tried during

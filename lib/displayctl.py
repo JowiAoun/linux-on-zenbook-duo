@@ -296,8 +296,8 @@ def build_config(monitors, logical_monitors, properties, want,
 
     Internal panels are stacked top-to-bottom at x=0. External monitors keep
     the position they already had (so a desk arrangement survives every
-    dock/undock), unless that position would collide with the new internal
-    stack — then they are appended below it.
+    dock/undock), unless that position is taken now — then they are
+    appended below everything else.
 
     Two rules Mutter enforces on the result, both of which it rejects outright:
     the layout must start at the origin, and every monitor must be adjacent to
@@ -349,10 +349,12 @@ def build_config(monitors, logical_monitors, properties, want,
         transform = prev["transform"] if prev else 0
         w, h = logical_size(mode, scale, layout_mode, transform)
         x = prev["x"] if prev else 0
-        ext_y = prev["y"] if prev else y
+        # Below everything placed so far, other externals included: two that
+        # were off a moment ago must not land on the same spot.
+        below = max((ry + rh for (_rx, ry, _rw, rh) in placed), default=0)
+        ext_y = prev["y"] if prev else below
         if any(overlaps((x, ext_y, w, h), r) for r in placed):
-            x, ext_y = 0, y  # its old spot now collides with the panel stack
-            y += h
+            x, ext_y = 0, below  # its old spot is taken now
         logicals.append((x, ext_y, scale, transform, connector == primary_connector,
                          [(connector, mode["id"], {})]))
         placed.append((x, ext_y, w, h))
