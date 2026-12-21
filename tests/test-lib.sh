@@ -268,6 +268,21 @@ check_rc() { ( PATH="$chk_dir:$PATH" duo-cs35l41-check >/dev/null 2>&1 ); echo $
 fake_kernel_journal fail;  is "an unreadable kernel journal is 'cannot tell' (2), not clean" "$(check_rc)" 2
 fake_kernel_journal clean; is "a clean boot exits 0"                                        "$(check_rc)" 0
 fake_kernel_journal bad;   is "the PUP_DONE timeout exits 1"                                "$(check_rc)" 1
+# At boot the fault comes before the login, so the first try has no session to
+# notify. The once-per-boot marker must wait for a notification that was sent.
+sed -i "s|^NOTIFIED=.*|NOTIFIED=$chk_dir/notified|; s|@TARGET_USER@|$(id -un)|; s|/run/user/\$uid/bus|$chk_dir/bus|; s|\[ -S |[ -e |" "$chk_dir/duo-cs35l41-check"
+# shellcheck disable=SC2016  # the stub expands it, not this script
+printf '#!/usr/bin/env bash\nexit "$(cat %s/notify_rc)"\n' "$chk_dir" > "$chk_dir/notify-send"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' > "$chk_dir/runuser"
+chmod +x "$chk_dir/notify-send" "$chk_dir/runuser"
+marked() { [ -e "$chk_dir/notified" ] && echo sent || echo pending; }
+check_rc >/dev/null
+is "no session bus yet leaves the notification pending"  "$(marked)" pending
+: > "$chk_dir/bus"; echo 1 > "$chk_dir/notify_rc"; check_rc >/dev/null
+is "a notification nobody took stays pending"            "$(marked)" pending
+echo 0 > "$chk_dir/notify_rc"; check_rc >/dev/null
+is "a notification that was shown is marked as sent"     "$(marked)" sent
 rm -rf "$chk_dir"
 
 # ── nvme_stalls, extracted from bin/duo-cli ──────────────────────────────────
