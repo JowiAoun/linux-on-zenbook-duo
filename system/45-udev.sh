@@ -70,7 +70,8 @@ fi
 
 if install_conf "$RULES_DST" "$RULES"; then
   if [ "$DRY_RUN" != 1 ]; then
-    udevadm control --reload
+    udevadm control --reload \
+      || warn "udev did not reload its rules (no udev running here?); they apply from the next boot"
     udevadm trigger --subsystem-match=hidraw || true
     udevadm trigger --subsystem-match=misc --sysname-match=uinput || true
     # An older rule tagged every node of the keyboard, and an ACL that is
