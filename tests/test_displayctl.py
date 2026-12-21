@@ -86,6 +86,19 @@ class BuildConfig(unittest.TestCase):
         ext = next(lm for lm in out if lm[5][0][0] == "HDMI-1")
         self.assertEqual((ext[0], ext[1]), (0, 1800))
 
+    def test_two_externals_that_were_off_do_not_share_a_spot(self):
+        # `duo layout extend` from laptop-only: Mutter refused it with
+        # "Logical monitors not adjacent" (46.2 and 50.1, 2026-12-21).
+        self.monitors["DP-1"] = mon("DP-1", 1280, 1024, 1.0)
+        for live in ([logical(0, 0, 2.0, [TOP], True)], [logical(0, 0, 1.0, ["DP-1"], True)]):
+            out = displayctl.build_config(self.monitors, live, PROPS, [TOP, "HDMI-1", "DP-1"])
+            sizes = {TOP: (1440, 900), "HDMI-1": (1920, 1080), "DP-1": (1280, 1024)}
+            rects = [(lm[0], lm[1], *sizes[lm[5][0][0]]) for lm in out]
+            for i, a in enumerate(rects):
+                for b in rects[i + 1:]:
+                    self.assertFalse(displayctl.overlaps(a, b), rects)
+            self.assertTrue(displayctl.contiguous(rects), rects)
+
     def test_stranded_external_falls_back_to_a_vertical_stack(self):
         # Two panels stacked, external hanging off the BOTTOM panel's right
         # edge; then the bottom panel goes away -> the external no longer
