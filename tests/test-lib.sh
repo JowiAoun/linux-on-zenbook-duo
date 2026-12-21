@@ -285,6 +285,25 @@ echo 0 > "$chk_dir/notify_rc"; check_rc >/dev/null
 is "a notification that was shown is marked as sent"     "$(marked)" sent
 rm -rf "$chk_dir"
 
+# ── the copied CLI ───────────────────────────────────────────────────────────
+# config/ holds files the copy leaves out, and comparing the folders whole made
+# every run reinstall it (2026-12-20, on 24.04 and 26.04).
+group "40-cli.sh copy mode"
+if [ "$(id -u)" != 0 ]; then
+  skip "a second run says the CLI is up to date" "needs root (run: sudo make test)"
+  skip "a changed file is installed again" "needs root"
+else
+  cli_dir="$(mktemp -d)"
+  cli_run() { ZENDUO_PREFIX="$cli_dir" ZENDUO_DEV=0 DRY_RUN=0 bash system/40-cli.sh 2>&1; }
+  cli_run >/dev/null
+  mkdir -p "$cli_dir/lib/zenduo/lib/__pycache__"
+  is "a second run says the CLI is up to date" "$(cli_run | grep -c 'CLI up to date')" 1
+  echo '# old' >> "$cli_dir/lib/zenduo/lib/dock.py"
+  is "a changed file is installed again"       "$(cli_run | grep -c 'installing the CLI')" 1
+  is "the copied CLI runs"                     "$("$cli_dir/bin/duo-cli" version)" "$(cat VERSION)"
+  rm -rf "$cli_dir"
+fi
+
 # ── nvme_stalls, extracted from bin/duo-cli ──────────────────────────────────
 # Its count feeds `duo doctor`. The lines are real ones from a 7.0 kernel and
 # from the 2024 VMD patch (an older kernel's wording).
