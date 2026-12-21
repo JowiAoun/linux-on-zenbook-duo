@@ -335,7 +335,7 @@ class Watcher:
         if self.storming():
             return False
         try:
-            displayctl.apply_config(self.proxy(), serial, logicals)
+            displayctl.apply_config(self.proxy(), serial, logicals, monitors)
         except displayctl.DisplayCtlError as e:
             log(f"{e} — retrying in {RETRY_SECONDS}s")
             self.schedule(RETRY_SECONDS * 1000)
@@ -554,7 +554,7 @@ class Watcher:
         want = displayctl.order_connectors(want)
         try:
             logicals = displayctl.build_config(monitors, logical_raw, properties, want)
-            displayctl.apply_config(p, serial, logicals)
+            displayctl.apply_config(p, serial, logicals, monitors)
         except displayctl.DisplayCtlError as e:
             self._pending_undock = not self.docked  # unfinished edge: try again
             log(f"{e} — retrying in {RETRY_SECONDS}s")

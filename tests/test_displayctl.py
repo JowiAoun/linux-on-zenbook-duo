@@ -172,6 +172,30 @@ class ModePreference(unittest.TestCase):
                          "1920x1080@74.973")
 
 
+class LiveProps(unittest.TestCase):
+    """What an apply has to repeat, or Mutter turns it off."""
+
+    def monitors(self, props):
+        mode = ("m", 1920, 1080, 60.0, 1.0, [1.0], {"is-current": True})
+        return displayctl.parse_monitors([(("HDMI-1", "ACR", "x", "0"), [mode], props)])
+
+    def props_sent(self, monitors, **own):
+        out = displayctl.with_live_props([(0, 0, 1.0, 0, True, [("HDMI-1", "m", own)])], monitors)
+        return out[0][5][0][2]
+
+    def test_underscanning_survives_an_apply(self):
+        self.assertEqual(self.props_sent(self.monitors({"is-underscanning": True})),
+                         {"underscanning": True})
+
+    def test_nothing_is_asked_of_a_monitor_without_it(self):
+        self.assertEqual(self.props_sent(self.monitors({"is-underscanning": False})), {})
+        self.assertEqual(self.props_sent(self.monitors({})), {})
+
+    def test_what_the_layout_names_wins(self):
+        self.assertEqual(self.props_sent(self.monitors({"is-underscanning": True}), underscanning=False),
+                         {"underscanning": False})
+
+
 class LayoutModes(unittest.TestCase):
     """The four Win+P layouts, named and detected the way Windows does."""
 
