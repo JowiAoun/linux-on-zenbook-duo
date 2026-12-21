@@ -31,14 +31,21 @@ if [ "${ZENDUO_DEV:-0}" = 1 ]; then
     run ln -sfn "$ZENDUO_SRC" "$LIBDIR"
   fi
 else
-  # Copy mode. Compare before copying so a re-run reports "up to date".
-  same=1
-  for part in bin lib helper config presets VERSION; do
-    if ! diff -rq --exclude=__pycache__ "$ZENDUO_SRC/$part" "$LIBDIR/$part" >/dev/null 2>&1; then
-      same=0
-      break
-    fi
-  done
+  # Copy mode. The tree is built aside first and compared with what is
+  # installed, so what is compared is exactly what gets copied.
+  stage="$(mktemp -d)"
+  trap 'rm -rf "$stage"' EXIT
+  install -d -m 0755 "$stage/bin" "$stage/lib" "$stage/helper" "$stage/config" "$stage/presets/easyeffects"
+  install -m 0755 "$ZENDUO_SRC/bin/duo" "$ZENDUO_SRC/bin/duo-cli" "$stage/bin/"
+  install -m 0755 "$ZENDUO_SRC/helper/zenduo-helper" "$stage/helper/"
+  install -m 0644 "$ZENDUO_SRC"/lib/*.py "$ZENDUO_SRC"/lib/*.sh "$stage/lib/"
+  install -m 0644 "$ZENDUO_SRC/VERSION" "$stage/"
+  install -m 0644 "$ZENDUO_SRC/config/zenduo.conf.example" "$stage/config/"
+  install -m 0644 "$ZENDUO_SRC/presets/easyeffects/duo-speakers.json" "$stage/presets/easyeffects/"
+  same=0
+  if diff -rq --exclude=__pycache__ "$stage" "$LIBDIR" >/dev/null 2>&1; then
+    same=1
+  fi
   if [ -L "$LIBDIR" ]; then
     same=0  # switching from dev mode to a real copy
   fi
@@ -47,22 +54,14 @@ else
   else
     log "installing the CLI into $LIBDIR"
     if [ "$DRY_RUN" = 1 ]; then
-      log "DRY RUN: would copy bin/ lib/ helper/ VERSION to $LIBDIR"
+      log "DRY RUN: would copy bin/ lib/ helper/ config/ presets/ VERSION to $LIBDIR"
       mark_change
     else
       rm -rf "$LIBDIR"
-      install -d -o root -g root -m 0755 "$LIBDIR" "$LIBDIR/bin" "$LIBDIR/lib" "$LIBDIR/helper"
-      install -o root -g root -m 0755 "$ZENDUO_SRC/bin/duo" "$LIBDIR/bin/duo"
-      install -o root -g root -m 0755 "$ZENDUO_SRC/bin/duo-cli" "$LIBDIR/bin/duo-cli"
-      install -o root -g root -m 0755 "$ZENDUO_SRC/helper/zenduo-helper" "$LIBDIR/helper/zenduo-helper"
-      for f in "$ZENDUO_SRC"/lib/*.py "$ZENDUO_SRC"/lib/*.sh; do
-        [ -e "$f" ] || continue
-        install -o root -g root -m 0644 "$f" "$LIBDIR/lib/$(basename "$f")"
-      done
-      install -o root -g root -m 0644 "$ZENDUO_SRC/VERSION" "$LIBDIR/VERSION"
-      install -d -o root -g root -m 0755 "$LIBDIR/config" "$LIBDIR/presets/easyeffects"
-      install -o root -g root -m 0644 "$ZENDUO_SRC/config/zenduo.conf.example" "$LIBDIR/config/zenduo.conf.example"
-      install -o root -g root -m 0644 "$ZENDUO_SRC/presets/easyeffects/duo-speakers.json" "$LIBDIR/presets/easyeffects/duo-speakers.json"
+      install -d -o root -g root -m 0755 "$ZENDUO_PREFIX/lib" "$LIBDIR"
+      cp -a -- "$stage/." "$LIBDIR/"
+      chown -R root:root "$LIBDIR"
+      chmod 0755 "$LIBDIR"
       mark_change
     fi
   fi
