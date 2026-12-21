@@ -95,31 +95,41 @@ system_half() {
   systemctl daemon-reload
   # The login screen's copy of the layout memory (duo layout login). Restore
   # the greeter's own file if it had one; remove ours if it did not.
-  # This runs as gdm, like the helper that wrote the files. Root renaming and
-  # removing files in gdm's own directory would follow a symlink gdm left there.
-  # It starts in / with nothing on stdin: gdm can open the working directory
-  # of its own processes through /proc, and here that would be this checkout.
-  local gdm_uid gdm_gid gdm_home gdm_done
-  IFS=: read -r _ _ gdm_uid gdm_gid _ gdm_home _ <<<"$(getent passwd gdm 2>/dev/null || true)"
-  if [ -n "$gdm_home" ]; then
-    # shellcheck disable=SC2016 # the script expands its own $1, as gdm
-    gdm_done="$(cd / && setpriv --reuid="$gdm_uid" --regid="$gdm_gid" --init-groups --no-new-privs -- bash -c '
-      set -eu
-      d="$1/.config"
-      if [ -e "$d/monitors.xml.zenduo-backup" ]; then
-        mv -f -- "$d/monitors.xml.zenduo-backup" "$d/monitors.xml"
-        rm -f -- "$d/monitors.xml.zenduo-installed"
-        echo restored
-      elif [ -e "$d/monitors.xml.zenduo-installed" ]; then
-        rm -f -- "$d/monitors.xml" "$d/monitors.xml.zenduo-installed"
-        echo removed
-      fi' uninstall "$gdm_home" </dev/null 2>&1)" \
-      || warn "could not tidy the login screen's monitors.xml as gdm: $gdm_done"
-    case "$gdm_done" in
-      restored) log "restored the login screen's own monitors.xml" ;;
-      removed) log "removed the login screen layout this project installed" ;;
-    esac
-  fi
+  # This runs as the greeter's account, like the helper that wrote the files.
+  # Root renaming and removing files in that directory would follow a symlink
+  # left there. It starts in / with nothing on stdin: an account can open the
+  # working directory of its own processes through /proc, and here that would
+  # be this checkout. GDM 50 reads seat0/config and carried .config over once,
+  # so an upgraded machine has both to tidy.
+  local gdm_home base dir own_uid own_gid groups gdm_done
+  IFS=: read -r _ _ _ _ _ gdm_home _ <<<"$(getent passwd gdm 2>/dev/null || true)"
+  for base in $(printf '%s\n' "$gdm_home" /var/lib/gdm3 /var/lib/gdm | sort -u); do
+    for dir in "$base/.config" "$base/seat0/config"; do
+      if [ ! -d "$dir" ] || [ -L "$dir" ]; then continue; fi
+      read -r own_uid own_gid <<<"$(stat -c '%u %g' "$dir")"
+      [ "$own_uid" != 0 ] || continue
+      groups=--init-groups
+      [ -n "$(getent passwd "$own_uid" 2>/dev/null || true)" ] || groups=--clear-groups
+      # shellcheck disable=SC2016 # the script expands its own $1, as the greeter
+      gdm_done="$(cd / && setpriv --reuid="$own_uid" --regid="$own_gid" "$groups" --no-new-privs -- bash -c '
+        set -eu
+        d="$1"
+        if [ -e "$d/monitors.xml.zenduo-backup" ]; then
+          mv -f -- "$d/monitors.xml.zenduo-backup" "$d/monitors.xml"
+          rm -f -- "$d/monitors.xml.zenduo-installed"
+          echo restored
+        elif [ -e "$d/monitors.xml.zenduo-installed" ]; then
+          rm -f -- "$d/monitors.xml" "$d/monitors.xml.zenduo-installed"
+          echo removed
+        fi' uninstall "$dir" </dev/null 2>&1)" \
+        || warn "could not tidy the login screen's monitors.xml in $dir: $gdm_done"
+      case "$gdm_done" in
+        restored) log "restored the login screen's own monitors.xml" ;;
+        removed) log "removed the login screen layout this project installed" ;;
+      esac
+    done
+  done
+  rm -rf /var/lib/zenduo
   rm -f /etc/sudoers.d/zenduo /usr/local/sbin/zenduo-helper
   if [ -e /etc/udev/rules.d/70-zenduo.rules ]; then
     rm -f /etc/udev/rules.d/70-zenduo.rules

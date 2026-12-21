@@ -214,7 +214,7 @@ src="$ll/home/.config/monitors.xml" dst="$ll/gdm/.config/monitors.xml"
 good='<monitors version="2"><configuration><logicalmonitor><x>0</x></logicalmonitor></configuration></monitors>'
 # The helper sets its own PATH, so the copy under test gets one that finds
 # the stubs first.
-sed "s|^PATH=/usr/sbin:|PATH=$ll/bin:/usr/sbin:|" helper/zenduo-helper > "$ll/zenduo-helper"
+sed "s|^PATH=/usr/sbin:|PATH=$ll/bin:/usr/sbin:|; s|^STAMP=.*|STAMP=$ll/stamp/sum|" helper/zenduo-helper > "$ll/zenduo-helper"
 chmod +x "$ll/zenduo-helper"
 is "the copy under test finds the stubs" "$(grep -c "^PATH=$ll/bin:" "$ll/zenduo-helper")" 1
 login_layout() { ( SUDO_UID="$me_uid" "$ll/zenduo-helper" login-layout ) >/dev/null 2>&1; echo $?; }
@@ -250,6 +250,29 @@ printf '%s\n' '<monitors version="2"><evil/></monitors>' > "$ll/swap"
 is "a file swapped after the read still installs"     "$(login_layout)" 0
 is "what is installed is what was checked"            "$(grep -c '<x>1</x>' "$dst")" 1
 rm -f "$ll/swap"
+
+# What GNOME 50 writes itself: a layout mode always, HDR and a lease when used.
+gnome50='<monitors version="2"><configuration><layoutmode>logical</layoutmode><logicalmonitor><x>2</x><monitor><colormode>bt2100</colormode></monitor></logicalmonitor><forlease></forlease></configuration></monitors>'
+printf '%s\n' "$gnome50" > "$src"
+is "a file GNOME 50 wrote is installed"               "$(login_layout)" 0
+is "GDM 46 gets no stamp, its folder can be read"     "$([ -e "$ll/stamp/sum" ] || echo none)" none
+
+# GDM 50: the greeter's folder is seat0/config, owned by whoever GDM made up.
+old="$(cksum < "$dst")"
+mkdir -p "$ll/gdm/seat0/config"
+new50="$ll/gdm/seat0/config/monitors.xml"
+printf '%s\n' "${gnome50/<x>2/<x>3}" > "$src"
+: > "$ll/setpriv.log"
+if [ "$me_uid" = 0 ]; then
+  is "a folder GDM has not handed over yet is left alone (66)" "$(login_layout)" 66
+  is "and nothing was written in it"                  "$([ -e "$new50" ] || echo none)" none
+  chown 61234:65534 "$ll/gdm/seat0/config"
+fi
+is "GDM 50: the layout is installed"                  "$(login_layout)" 0
+is "GDM 50: into seat0/config"                        "$(cmp -s "$src" "$new50" && echo same)" same
+is "GDM 50: the old folder is left as it was"         "$(cksum < "$dst")" "$old"
+is "GDM 50: written as the folder's owner"            "$(grep -c "^$(stat -c %u "$ll/gdm/seat0/config") bash\$" "$ll/setpriv.log")" 1
+is "GDM 50: the stamp names what was installed"       "$(cat "$ll/stamp/sum")" "$(sha256sum < "$src" | cut -d' ' -f1)"
 rm -rf "$ll"
 
 # ── the amp reporter, extracted from the script that installs it ─────────────

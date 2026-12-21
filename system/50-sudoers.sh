@@ -6,8 +6,8 @@
 #   backlight <device> <0-100>   write a backlight percentage
 #   batlimit <20-100>            set the battery charge-limit threshold
 #   login-layout [--quiet]       copy the caller's monitors.xml to the greeter
-# This is deliberately narrower than a "NOPASSWD /usr/bin/env" rule: the
-# helper's source is 50 lines and every byte of input is checked.
+# This is deliberately narrower than a "NOPASSWD /usr/bin/env" rule: every byte
+# of the helper's input is checked.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 source ./lib.sh

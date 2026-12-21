@@ -24,23 +24,31 @@ usage() {
 }
 
 # Every element name mutter's monitors.xml parser knows
-# (src/backends/meta-monitor-config-store.c, read 2026-09-12). A file is only
+# (src/backends/meta-monitor-config-store.c, 46 read 2026-09-12, 50.1 read
+# 2026-12-21: colormode, forlease and layoutmode are new). A file is only
 # installed if it uses nothing else: the greeter's Mutter reads it as its own
 # display config, before anyone logs in, so "it came from the user" is not on
 # its own enough.
 XML_TAGS="monitors configuration logicalmonitor x y scale primary presentation
 transform rotation flipped monitor monitorspec connector vendor product serial
 mode width height rate ratemode flag underscanning maxbpc rgbrange disabled
-policy stores store dbus migrated"
+policy stores store dbus migrated colormode forlease layoutmode"
+
+# GDM 50 keeps the greeter's settings in a folder only the greeter can open.
+# This says, to anyone, which layouts were last put there.
+STAMP=/var/lib/zenduo/login-layout.sha256
 
 # Run a command as another account, with no way back to root.
 as_user() { # <uid> <gid> <command...>
-  local u="$1" g="$2"
+  local u="$1" g="$2" groups=--init-groups
   shift 2
-  setpriv --reuid="$u" --regid="$g" --init-groups --no-new-privs -- "$@"
+  # GDM 50 makes the greeter's account up at each start, so its uid has no
+  # passwd entry to take groups from while no greeter is running.
+  [ -n "$(getent passwd "$u" 2>/dev/null || true)" ] || groups=--clear-groups
+  setpriv --reuid="$u" --regid="$g" "$groups" --no-new-privs -- "$@"
 }
 
-# The greeter's half of login-layout, run as gdm with the checked file on
+# The greeter's half of login-layout, run as the greeter with the checked file on
 # stdin. $1 is the greeter's config directory, $2 is 1 for --quiet.
 GDM_INSTALL="$(cat <<'GDM'
 set -euo pipefail
@@ -176,15 +184,39 @@ case "${1:-}" in
     done <<<"$tags"
 
     IFS=: read -r _ _ gdm_uid gdm_gid _ gdm_home _ <<<"$(getent passwd gdm 2>/dev/null || true)"
+    gdm_config="${gdm_home:+$gdm_home/.config}"
+    stamped=0
+    # From GDM 50 on the greeter reads <gdm's folder>/seat0/config, which GDM
+    # hands to the account it made up for it at every start. The gdm account is
+    # still there on Ubuntu, but nothing reads its .config any more
+    # (daemon/gdm-launch-environment.c in 50.3-0ubuntu0.2, read 2026-12-21).
+    for base in "$gdm_home" /var/lib/gdm3 /var/lib/gdm; do
+      if [ -z "$base" ] || [ ! -d "$base/seat0/config" ] || [ -L "$base/seat0/config" ]; then
+        continue
+      fi
+      gdm_home="$base" gdm_config="$base/seat0/config" stamped=1
+      read -r gdm_uid gdm_gid <<<"$(stat -c '%u %g' "$gdm_config")"
+      # Not handed over yet. Root itself must never write in there.
+      [ "$gdm_uid" != 0 ] \
+        || { echo "zenduo-helper: the login screen has not used $gdm_config yet; try again after the next login" >&2; exit 66; }
+      break
+    done
     [[ -n "$gdm_home" && "$gdm_uid" =~ ^[0-9]+$ && "$gdm_gid" =~ ^[0-9]+$ ]] \
       || { echo "zenduo-helper: no gdm account — the login screen is not GDM's to set" >&2; exit 66; }
-    # Every write in the greeter's home happens as gdm. Root writing there
+    # Every write in the greeter's home happens as the greeter. Root writing there
     # would follow any symlink the gdm account left in its own directory.
     # Its output is captured, so nothing running as gdm holds the caller's
     # terminal.
     rc=0
-    out="$(as_user "$gdm_uid" "$gdm_gid" bash -c "$GDM_INSTALL" zenduo-helper "$gdm_home/.config" "$quiet" < "$copy" 2>&1)" || rc=$?
+    out="$(as_user "$gdm_uid" "$gdm_gid" bash -c "$GDM_INSTALL" zenduo-helper "$gdm_config" "$quiet" < "$copy" 2>&1)" || rc=$?
     [ -z "$out" ] || printf '%s\n' "$out"
+    if [ "$rc" = 0 ] && [ "$stamped" = 1 ]; then
+      mkdir -p -- "${STAMP%/*}"
+      sum="$(sha256sum < "$copy")"
+      printf '%s\n' "${sum%% *}" > "$STAMP"
+      chmod 0755 -- "${STAMP%/*}"
+      chmod 0644 -- "$STAMP"
+    fi
     exit "$rc"
     ;;
   *)
