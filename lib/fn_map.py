@@ -54,7 +54,7 @@ VENDOR_REPORT_ID = 0x5A
 
 # The Fn-row plus the dedicated second-screen key, in press order. `action` is
 # the stable name a future `duo watch-fn` keys off; `key`/`desc` drive the
-# prompt. Everything labelled "Fn+Fx" needs Fn HELD (the bare key is F1..F12).
+# prompt. "Fn+Fx" names the keycap; the prompt asks for the bare key.
 KEYS = [
     ("mute",            "Fn+F1",  "mute (speaker with x)"),
     ("volume-down",     "Fn+F2",  "volume DOWN (speaker -)"),
@@ -234,7 +234,9 @@ def run_wizard():
     mapping = {}
     seen = {}  # report hex -> action, to flag two keys that look identical
     for action, key, desc in KEYS:
-        sys.stderr.write(f"  -> Press {key:<6}  -  {desc} ... ")
+        # `key` is the keycap as printed on it. After kb-init its media function
+        # is the bare press, so the prompt must not ask for Fn.
+        sys.stderr.write(f"  -> Press {key.removeprefix('Fn+'):<4}  -  {desc} ... ")
         sys.stderr.flush()
         status, payload = capture_one(fds)
         if status == "quit":
