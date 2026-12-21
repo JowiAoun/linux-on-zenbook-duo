@@ -122,6 +122,22 @@ def get_state(p):
         raise DisplayCtlError(f"GetCurrentState failed: {e.message}", 1)
 
 
+# Per-monitor settings ApplyMonitorsConfig takes, with their D-Bus types.
+# Mutter resets each one that is left out (create_monitor_config_from_variant
+# in src/backends/meta-monitor-manager.c, read on 46.2 and 50.1, 2026-12-21),
+# so every apply has to repeat what is in force.
+PROP_TYPES = {"underscanning": "b"}
+
+
+def live_props(props):
+    """The settings in force on one monitor, in ApplyMonitorsConfig's names.
+    Only the ones the monitor has: asking for one it lacks fails the apply."""
+    out = {}
+    if props.get("is-underscanning"):
+        out["underscanning"] = True
+    return out
+
+
 def parse_monitors(monitors):
     """Flatten Mutter's monitor structs into dicts keyed by connector."""
     out = {}
@@ -145,6 +161,7 @@ def parse_monitors(monitors):
             "modes": parsed_modes,
             "builtin": bool(props.get("is-builtin", False)),
             "underscanning": bool(props.get("is-underscanning", False)),
+            "apply_props": live_props(props),
         }
     return out
 
@@ -386,7 +403,16 @@ def logicals_shape(logicals):
         for (x, y, scale, transform, primary, mons) in logicals)
 
 
-def apply_config(p, serial, logicals, dry_run=False):
+def with_live_props(logicals, monitors):
+    """`logicals` with each monitor's settings in force filled in, under any
+    the layout already names."""
+    return [(x, y, scale, transform, primary,
+             [(c, mode_id, {**monitors.get(c, {}).get("apply_props", {}), **props})
+              for (c, mode_id, props) in mons])
+            for (x, y, scale, transform, primary, mons) in logicals]
+
+
+def apply_config(p, serial, logicals, monitors, dry_run=False):
     _require_gi()
     method = METHOD_TEMPORARY
     if os.environ.get("ZENDUO_APPLY_METHOD") == "persistent":
@@ -401,8 +427,9 @@ def apply_config(p, serial, logicals, dry_run=False):
         "(uua(iiduba(ssa{sv}))a{sv})",
         (serial, method,
          [(x, y, scale, transform, primary,
-           [(c, mode_id, props) for (c, mode_id, props) in mons])
-          for (x, y, scale, transform, primary, mons) in logicals],
+           [(c, mode_id, {k: GLib.Variant(PROP_TYPES[k], v) for k, v in props.items()})
+            for (c, mode_id, props) in mons])
+          for (x, y, scale, transform, primary, mons) in with_live_props(logicals, monitors)],
          {}))
     try:
         p.call_sync("ApplyMonitorsConfig", variant, Gio.DBusCallFlags.NONE, -1, None)
@@ -604,7 +631,7 @@ def cmd_layout(argv):
         logicals = build_mirror_config(monitors, want)
     else:
         logicals = build_config(monitors, logical_raw, properties, want)
-    apply_config(p, serial, logicals, dry_run=dry_run)
+    apply_config(p, serial, logicals, monitors, dry_run=dry_run)
     if dry_run:
         return 0
     # Same as every other layout command: pause the dock policy so a
@@ -764,7 +791,7 @@ def run(argv):
 
     want = order_connectors(want)
     logicals = build_config(monitors, logical_raw, properties, want)
-    apply_config(p, serial, logicals, dry_run=dry_run)
+    apply_config(p, serial, logicals, monitors, dry_run=dry_run)
     if not dry_run:
         # A hand-issued layout outranks the dock policy until the keyboard is
         # docked or undocked — otherwise `duo bottom` (or the second-screen Fn
