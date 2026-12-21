@@ -102,6 +102,7 @@ DEBOUNCE_SAMPLES = 2      # 2 s of agreement before a dock/undock counts
 COALESCE_MS = 300         # Mutter emits MonitorsChanged several times per change
 RESUME_SETTLE_SECONDS = 3  # let USB re-enumerate and Mutter finish restoring
 RETRY_SECONDS = 5
+RESTORE_TRIES = 3         # how often a refused restore is tried before it is given up
 # How long the layout has to hold still before it counts as the user's choice.
 # Long enough to coalesce a dock transition (which applies twice) and GNOME
 # Settings' preview-then-confirm, short enough that closing the lid and
@@ -157,6 +158,7 @@ class Watcher:
         self._pending_undock = False  # an undock edge still owing the bottom panel
         self._topology = None   # the set of connected monitors, as a config key
         self._restore_pending = True   # check the remembered layout once per set
+        self._restore_failures = 0     # refused restores in a row, see RESTORE_TRIES
         self._record_timer = 0
         self._announced_memory_error = False
         self._children = []     # backgrounded sync-backlight runs, reaped by the poll
@@ -226,7 +228,7 @@ class Watcher:
     def record_layout(self):
         """Remember the settled layout as this monitor set's layout."""
         self._record_timer = 0
-        if not remembering() or self._pending_undock:
+        if not remembering() or self._pending_undock or self._restore_pending:
             return GLib.SOURCE_REMOVE
         if time.monotonic() < self._quiet_until:
             return GLib.SOURCE_REMOVE  # storming: this is not the user's layout
@@ -307,8 +309,16 @@ class Watcher:
                     "not trying again until it is reinstalled (sudo ./install.sh --system)")
         self._login_pushes = still
 
+    def ask_restore(self):
+        """Put the remembered layout back on the next converge, from a clean count."""
+        self._restore_pending, self._restore_failures = True, 0
+
     def restore_remembered(self, serial, monitors, logical_raw, properties):
-        """Put this monitor set's remembered layout back. True if it applied."""
+        """Put this monitor set's remembered layout back. True if it applied.
+
+        A refused apply leaves _restore_pending set, so the next converge tries
+        again. Most refusals pass: Mutter answers "stale information" when the
+        monitors changed since the state was read."""
         try:
             stored = monitors_xml.stored_for(self._topology)
         except (monitors_xml.FormatError, OSError) as e:
@@ -337,7 +347,12 @@ class Watcher:
         try:
             displayctl.apply_config(self.proxy(), serial, logicals, monitors)
         except displayctl.DisplayCtlError as e:
+            self._restore_failures += 1
+            if self._restore_failures >= RESTORE_TRIES:
+                log(f"{e} — giving up on the remembered layout after {RESTORE_TRIES} tries")
+                return False
             log(f"{e} — retrying in {RETRY_SECONDS}s")
+            self._restore_pending = True
             self.schedule(RETRY_SECONDS * 1000)
             return False
         self._applies.append(time.monotonic())
@@ -386,7 +401,7 @@ class Watcher:
         log("resumed — re-checking dock state and panel layout")
         # Mutter re-reads monitors.xml on resume; if it fell back instead (a
         # refused or stale stored config) the remembered layout is put back.
-        self._restore_pending = True
+        self.ask_restore()
         self._raw, self._streak = None, 0
         self._resume_deadline = time.monotonic() + RESUME_SETTLE_SECONDS
         self.schedule(0)
@@ -458,7 +473,8 @@ class Watcher:
         topology = monitors_xml.topology(monitors)
         if topology != self._topology:
             first = self._topology is None
-            self._topology, self._restore_pending = topology, True
+            self._topology = topology
+            self.ask_restore()
             if not first:
                 log("monitor set changed: " + " · ".join(
                     monitors_xml.Spec(*spec).describe() for spec in topology))
@@ -477,7 +493,10 @@ class Watcher:
             self._restore_pending = False
             if self.restore_remembered(serial, monitors, logical_raw, properties):
                 return 0  # MonitorsChanged brings us back for the dock rule
-        self.schedule_record()
+        # With a retry still owed, what is on screen is Mutter's fallback.
+        # Recording it would overwrite the layout the retry is about to use.
+        if not self._restore_pending:
+            self.schedule_record()
 
         if not dock_policy_on():
             # DOCK_POLICY=0 in zenduo.conf: keep running (so the unit stays

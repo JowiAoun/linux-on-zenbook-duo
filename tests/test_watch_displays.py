@@ -106,6 +106,55 @@ class ProxyResubscribeTest(unittest.TestCase):
             os.environ.pop("ZENDUO_TOUCH_MAPPING", None)
             self.assertTrue(watch_displays.touch_mapping_on())
 
+    def restoring(self, errors):
+        """A docked-free Watcher whose first applies fail with `errors`."""
+        dc = watch_displays.displayctl
+        mode = {"is-current": True, "is-preferred": True}
+        raw = [((c, "SDC", "0x41a0", ""), [("m", 2880, 1800, 120.0, 2.0, [2.0], mode)], {})
+               for c in ("eDP-1", "eDP-2")]
+        live = [(0, 0, 2.0, 0, True, [raw[0][0]], {})]
+        stored = watch_displays.monitors_xml.snapshot(
+            dc.parse_monitors(raw), live + [(0, 900, 2.0, 0, False, [raw[1][0]], {})])
+        w = watch_displays.Watcher()
+        w.docked = False
+        applied, records = [], []
+        failures = list(errors)
+
+        def apply(_p, _serial, logicals, *_a, **_k):
+            if failures:
+                raise dc.DisplayCtlError(failures.pop(0))
+            applied.append(logicals)
+        patches = [
+            mock.patch.object(dc, "proxy", side_effect=lambda: FakeProxy()),
+            mock.patch.object(dc, "get_state", return_value=(1, raw, live, {"layout-mode": 1})),
+            mock.patch.object(dc, "apply_config", side_effect=apply),
+            mock.patch.object(watch_displays.monitors_xml, "stored_for", return_value=stored),
+            mock.patch.object(watch_displays.dock, "read_override", return_value=None),
+            mock.patch.object(w, "schedule"),
+            mock.patch.object(w, "schedule_record", side_effect=lambda: records.append(1)),
+            mock.patch.object(watch_displays, "log"),
+            mock.patch.dict(os.environ, {"ZENDUO_REMEMBER_LAYOUT": "1"})]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return w, applied, records
+
+    def test_a_refused_restore_is_tried_again_and_nothing_is_recorded(self):
+        # It logged "retrying in 5s", never did, and recorded the fallback
+        # layout over the remembered one three seconds later.
+        w, applied, records = self.restoring(["stale information"])
+        w.converge()
+        self.assertEqual((applied, records), ([], []))
+        w.converge()
+        self.assertEqual(len(applied), 1, "the retry has to apply it")
+
+    def test_a_restore_mutter_keeps_refusing_is_given_up(self):
+        w, applied, records = self.restoring(["no"] * 50)
+        for _ in range(10):
+            w.converge()
+        self.assertEqual(applied, [])
+        self.assertTrue(records, "after the last try the live layout counts again")
+
     def test_no_subscription_outside_the_daemon(self):
         # --once has no main loop; a handler on its proxy would never fire.
         w = watch_displays.Watcher()
