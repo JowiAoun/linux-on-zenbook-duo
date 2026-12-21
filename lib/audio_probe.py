@@ -40,12 +40,13 @@ POLICY = {0: "other", 1: "fifo", 2: "rr", 3: "batch", 5: "idle", 6: "deadline"}
 
 
 def run(argv, timeout=10):
+    """(rc, stdout), or (rc, stderr) when the command failed and said why there."""
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
                            stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
-    return p.returncode, p.stdout
+    return p.returncode, (p.stdout if p.returncode == 0 else p.stderr or p.stdout)
 
 
 # ── Bluetooth ────────────────────────────────────────────────────────────────
