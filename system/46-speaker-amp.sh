@@ -26,14 +26,15 @@
 # of them makes no audible difference.
 #
 # ── The actual cause, and the actual fix ──────────────────────────────────────
-# This machine dual-boots: nvme0n1p3 is a BitLocker Windows install, with the
-# ASUS RECOVERY and MYASUS partitions and \EFI\Microsoft on the ESP. That is the
-# known trigger for PUP_DONE timeouts on CS35L41 laptops. Windows Fast Startup
-# does not really power the machine down — "Shut down" hibernates the kernel
-# session — so the amps are left initialised by the Windows driver and Linux
-# inherits hardware it cannot cleanly bring up. It fits the observed pattern
-# exactly: boots that follow a clean Linux shutdown come up fine, boots that
-# follow Windows do not.
+# When this was measured the machine dual-booted: nvme0n1p3 was a BitLocker
+# Windows install, with the ASUS RECOVERY and MYASUS partitions and
+# \EFI\Microsoft on the ESP. That is the known trigger for PUP_DONE timeouts on
+# CS35L41 laptops. Windows Fast Startup does not really power the machine down
+# — "Shut down" hibernates the kernel session — so the amps are left
+# initialised by the Windows driver and Linux inherits hardware it cannot
+# cleanly bring up. It fits the observed pattern exactly: boots that follow a
+# clean Linux shutdown come up fine, boots that follow Windows do not. The
+# last 25 boots here, 2026-09-20 to 2026-12-21, logged none (journalctl -k).
 #
 # THE FIX IS ON THE WINDOWS SIDE and cannot be applied from here — the system
 # partition is BitLocker-encrypted, so the HiberbootEnabled registry key is not
@@ -150,27 +151,28 @@ affected() {
   [ "${hits:-0}" -gt 0 ]
 }
 
-# One desktop notification per boot. Best effort throughout: a missing
-# notify-send or a session that is not up yet must never take the unit down,
-# since the journal message below is the real output.
+# One desktop notification per boot. Returns 1 when nobody could be told yet:
+# the amps fail during boot, before anyone has logged in, so the marker is only
+# written once a notification was really shown. It must never take the unit
+# down, since the journal message below is the real output.
 notify_once() {
   [ -e "$NOTIFIED" ] && return 0
-  # 2>/dev/null FIRST: redirections are applied left to right, so with the
-  # order reversed the shell's own "Permission denied" for the failed open
-  # escapes before stderr has been silenced.
-  : 2>/dev/null > "$NOTIFIED" || true
+  command -v notify-send >/dev/null 2>&1 || return 0
 
   local uid bus
   uid="$(id -u "$DUO_USER" 2>/dev/null)" || return 0
   bus="/run/user/$uid/bus"
-  [ -S "$bus" ] || return 0
-  command -v notify-send >/dev/null 2>&1 || return 0
+  [ -S "$bus" ] || return 1
 
-  runuser -u "$DUO_USER" -- env "DBUS_SESSION_BUS_ADDRESS=unix:path=$bus" \
+  timeout 10 runuser -u "$DUO_USER" -- env "DBUS_SESSION_BUS_ADDRESS=unix:path=$bus" \
     notify-send -u critical -a "Speaker amplifiers" \
       "Speakers are running unprotected" \
-      "The CS35L41 amplifiers failed to power up this boot, so audio will sound harsh and distorted. Fix: shut down fully (not a reboot). To stop it recurring, run 'powercfg /h off' as Administrator in Windows to disable Fast Startup." \
-    </dev/null >/dev/null 2>&1 || true
+      "The CS35L41 amplifiers failed to power up this boot, so audio will sound harsh and distorted. Fix: shut down fully (not a reboot). If this laptop also runs Windows, turn off Fast Startup there: 'powercfg /h off' as Administrator." \
+    </dev/null >/dev/null 2>&1 || return 1
+  # 2>/dev/null FIRST: redirections are applied left to right, so with the
+  # order reversed the shell's own "Permission denied" for the failed open
+  # escapes before stderr has been silenced.
+  : 2>/dev/null > "$NOTIFIED" || true
 }
 
 report() {
@@ -179,14 +181,14 @@ report() {
   log ""
   log "recover now:  a full power-off (shutdown -h now), NOT a warm reboot —"
   log "              the amps hold state across a warm one"
-  log "stop it recurring:  this machine dual-boots, and Windows Fast Startup"
+  log "stop it recurring:  if this machine also boots Windows, its Fast Startup"
   log "              leaves the amps in a state Linux cannot initialise. In an"
   log "              Administrator prompt on Windows:  powercfg /h off"
   log "              then use Shut down rather than Restart between systems."
   log ""
   log "do NOT re-bind or reload the driver to fix this: it leaves the codec"
   log "unable to attach and the right amp unprobed. See system/46-speaker-amp.sh"
-  notify_once
+  notify_once || true
 }
 
 watch_journal() {
@@ -194,6 +196,8 @@ watch_journal() {
   # the backlog matters more than the live stream.
   if affected; then
     report
+    # Nobody is logged in yet at boot: keep trying until the message is shown.
+    ( until notify_once; do sleep 15; done ) &
   else
     log "amplifiers powered up cleanly this boot — watching"
   fi
@@ -264,7 +268,9 @@ if [ "$DRY_RUN" = 1 ]; then
   log "DRY RUN: would enable duo-cs35l41-check.service"
 elif [ "$changed" = 1 ]; then
   systemctl daemon-reload
-  systemctl enable --now duo-cs35l41-check.service
+  systemctl enable duo-cs35l41-check.service
+  # enable --now leaves a running unit alone, and it would keep the old checker.
+  systemctl restart duo-cs35l41-check.service
   log "duo-cs35l41-check.service enabled"
 else
   systemctl enable --now duo-cs35l41-check.service >/dev/null 2>&1 || true
