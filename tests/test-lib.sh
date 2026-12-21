@@ -304,6 +304,17 @@ else
   rm -rf "$cli_dir"
 fi
 
+# ── system_unit_state, extracted from bin/duo-cli ────────────────────────────
+# systemctl prints a word AND exits non-zero for a unit that is off or missing,
+# so `systemctl ... || echo absent` printed two lines into the table.
+group "system_unit_state"
+eval "$(sed -n '/^system_unit_state() {/,/^}/p' bin/duo-cli)"
+# shellcheck disable=SC2317,SC2329  # system_unit_state calls the stub
+unit_says() { ( systemctl() { [ -z "$word" ] || echo "$word"; return 1; }; word="$1"; system_unit_state is-enabled x.service ); }
+is "a missing unit is one word"      "$(unit_says not-found 2>/dev/null)" absent
+is "a disabled unit is one word"     "$(unit_says disabled 2>/dev/null)" disabled
+is "no answer at all is absent too"  "$(unit_says '' 2>/dev/null)" absent
+
 # ── nvme_stalls, extracted from bin/duo-cli ──────────────────────────────────
 # Its count feeds `duo doctor`. The lines are real ones from a 7.0 kernel and
 # from the 2024 VMD patch (an older kernel's wording).

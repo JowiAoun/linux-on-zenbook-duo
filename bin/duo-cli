@@ -518,7 +518,7 @@ cmd_doctor() {
     ck WARN 0 "no IIO sensors visible — auto-rotation won't work"
   fi
   if command -v systemctl >/dev/null 2>&1; then
-    ck INFO 0 "iio-sensor-proxy: $(systemctl is-active iio-sensor-proxy 2>/dev/null || echo not-found)"
+    ck INFO 0 "iio-sensor-proxy: $(system_unit_state is-active iio-sensor-proxy)"
   fi
 
   echo
@@ -934,6 +934,15 @@ feature_desc() {
   esac
 }
 
+# One word for a system unit. systemctl prints its answer AND exits non-zero
+# for a unit that is off or missing, so `systemctl ... || echo absent` gave two
+# lines.
+system_unit_state() { # <is-enabled|is-active> <unit>
+  local out
+  out="$(systemctl "$1" "$2" 2>/dev/null || true)"
+  case "$out" in ""|not-found) echo absent ;; *) printf '%s\n' "$out" ;; esac
+}
+
 cmd_features() {
   printf '%-16s %-32s %s\n' FEATURE STATE WHAT
   local f
@@ -950,7 +959,7 @@ cmd_features() {
   echo "system features (root; change with: sudo ./install.sh --system --<flag> / --no-<flag>)"
   printf '%-16s %-32s %s\n' psr-fix "$(grep -q 'i915.enable_psr=0' /proc/cmdline 2>/dev/null && echo active || echo inactive)" "$(feature_desc psr-fix)"
   printf '%-16s %-32s %s\n' palm-rejection "$([ -e /etc/libinput/local-overrides.quirks ] && echo installed || echo absent)" "$(feature_desc palm-rejection)"
-  printf '%-16s %-32s %s\n' amp-check "$(systemctl is-enabled duo-cs35l41-check.service 2>/dev/null || echo absent)" "$(feature_desc amp-check)"
+  printf '%-16s %-32s %s\n' amp-check "$(system_unit_state is-enabled duo-cs35l41-check.service)" "$(feature_desc amp-check)"
   printf '%-16s %-32s %s\n' bluetooth-fn "$(grep -qi '0005:0B05:1B2D' /etc/udev/rules.d/70-zenduo.rules 2>/dev/null && echo installed || echo off)" "$(feature_desc bluetooth-fn)"
   printf '%-16s %-32s %s\n' brightness-osd "$(grep -q 'KERNEL=="uinput"' /etc/udev/rules.d/70-zenduo.rules 2>/dev/null && echo installed || echo off)" "$(feature_desc brightness-osd)"
   echo
