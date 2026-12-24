@@ -17,16 +17,16 @@ require_root
 case "$(pkg_manager)" in
   apt)
     apt_update
-    ensure_pkg usbutils inotify-tools iio-sensor-proxy python3 python3-gi evtest pciutils
+    ensure_pkg usbutils inotify-tools iio-sensor-proxy python3 python3-gi evtest pciutils acl
     ;;
   dnf)
-    ensure_pkg usbutils inotify-tools iio-sensor-proxy python3 python3-gobject evtest pciutils
+    ensure_pkg usbutils inotify-tools iio-sensor-proxy python3 python3-gobject evtest pciutils acl
     ;;
   pacman)
-    ensure_pkg usbutils inotify-tools iio-sensor-proxy python python-gobject evtest pciutils
+    ensure_pkg usbutils inotify-tools iio-sensor-proxy python python-gobject evtest pciutils acl
     ;;
   *)
-    warn "unknown distro — make sure these are installed: usbutils inotify-tools iio-sensor-proxy python3 python3-gi (PyGObject) evtest pciutils"
+    warn "unknown distro — make sure these are installed: usbutils inotify-tools iio-sensor-proxy python3 python3-gi (PyGObject) evtest pciutils acl"
     ;;
 esac
 
