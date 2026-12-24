@@ -51,6 +51,7 @@ Caveats, both documented rather than worked around:
 stdlib only, so the layout maths stays testable without PyGObject.
 """
 
+import math
 import os
 import sys
 import tempfile
@@ -279,6 +280,17 @@ def _text(element, tag, default=None):
     return child.text.strip()
 
 
+def _number(element, tag, default):
+    text = _text(element, tag, default)
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value):
+        raise FormatError(f"monitors.xml: <{tag}> is {printable(text)!r}, not a number")
+    return value
+
+
 def _bool(element, tag):
     return _text(element, tag, "no") == "yes"
 
@@ -293,8 +305,8 @@ def _parse_monitor(element):
     mode = None
     if mode_el is not None:
         flags = [f.text for f in mode_el.findall("flag") if f.text]
-        mode = Mode(_text(mode_el, "width", 0), _text(mode_el, "height", 0),
-                    _text(mode_el, "rate", 0),
+        mode = Mode(_number(mode_el, "width", 0), _number(mode_el, "height", 0),
+                    _number(mode_el, "rate", 0),
                     interlace="interlace" in flags,
                     variable=_text(mode_el, "ratemode") == "variable")
     extras = [ET.tostring(child, encoding="unicode").strip()
@@ -314,8 +326,8 @@ def _parse_logical(element):
         if _bool(transform_el, "flipped"):
             transform += FLIPPED
     return Logical(
-        _text(element, "x", 0), _text(element, "y", 0),
-        _text(element, "scale", 1), transform,
+        _number(element, "x", 0), _number(element, "y", 0),
+        _number(element, "scale", 1), transform,
         _bool(element, "primary"), _bool(element, "presentation"),
         [_parse_monitor(m) for m in element.findall("monitor")])
 
@@ -337,10 +349,7 @@ def parse(text):
         if child.tag != "configuration":
             extra.append(ET.tostring(child, encoding="unicode").strip())
             continue
-        try:
-            logicals = [_parse_logical(lm) for lm in child.findall("logicalmonitor")]
-        except (ValueError, OverflowError) as e:
-            raise FormatError(f"monitors.xml has a number that does not parse: {e}")
+        logicals = [_parse_logical(lm) for lm in child.findall("logicalmonitor")]
         disabled = []
         for disabled_el in child.findall("disabled"):
             disabled.extend(_parse_spec(s)
