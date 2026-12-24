@@ -674,7 +674,7 @@ class Model:
         if want:
             self.displays, self.layout_lines, self.displays_error = read_displays()
         entries, self.journal_error = read_journal()
-        if entries:
+        if not self.journal_error:  # an empty journal is an answer too
             with self._lock:
                 self.entries = collections.deque(entries, maxlen=self.entries.maxlen)
         self.bump()

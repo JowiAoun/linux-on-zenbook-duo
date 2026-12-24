@@ -107,6 +107,21 @@ class ConfigRulesTest(unittest.TestCase):
 
 
 class JournalTest(unittest.TestCase):
+    def test_an_emptied_journal_does_not_keep_the_old_lines(self):
+        m = dm.Model()
+        m.entries.append(dm.Entry(1.0, "old"))
+        with mock.patch.object(dm, "read_journal", return_value=([], "")), \
+             mock.patch.object(dm, "read_config", return_value=("", {}, False, "")), \
+             mock.patch.object(dm, "read_amp_state", return_value="ok"), \
+             mock.patch.object(dm.audio_probe, "read_pw_dump", return_value=[]), \
+             mock.patch.object(dm.audio_probe, "unit_pids", return_value={}), \
+             mock.patch.object(dm.audio_probe, "data_loops", return_value=[]):
+            m.refresh_slow(displays=False)
+        self.assertEqual(list(m.entries), [])
+
+    LINE = ('{"__REALTIME_TIMESTAMP":"1789596176885074","PRIORITY":"5","MESSAGE":"synced 65%",'
+            '"_SYSTEMD_USER_UNIT":"duo-watch-displays.service","SYSLOG_IDENTIFIER":"zenduo","_PID":"2538711"}')
+
     def test_a_syslog_line(self):
         e = dm.parse_journal_line(self.LINE)
         self.assertEqual((e.msg, e.pri, e.unit, e.source, e.pid),
