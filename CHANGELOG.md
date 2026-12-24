@@ -4,6 +4,15 @@
 
 ### Smaller fixes
 
+- `i915.enable_psr=0` is added when the GRUB line uses single quotes, no quotes
+  or is missing. Before, the installer said it had added it and changed nothing
+- `duo config set` refuses unknown names & values out of range, like
+  `BATTERY_LIMIT 500`. `duo config set BATTERY_LIMIT ''` empties it again
+- the installer brings in `acl`. Without it, access an older version gave to
+  the keyboard was not taken back until the keyboard was plugged in again
+- a wrong number in `monitors.xml` is reported in one line. Before, it was an
+  uncaught Python error
+- `duo set-tablet-mapping --identify` refuses a time that is not a number
 - underscan set in GNOME Settings survives a dock, an undock & `duo layout`
 - `duo layout extend` works with 2 external monitors that were both off.
   They were put on the same spot, which Mutter refuses

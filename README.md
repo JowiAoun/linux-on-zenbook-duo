@@ -34,7 +34,7 @@ OLED flicker is gone.
 | Loud notice when the speaker amps come up unprotected after a Windows Fast-Startup boot | — | `duo-cs35l41-check` system service | ✅ |
 | Palm rejection on the detachable touchpad while typing | ASUS driver | libinput quirk + GNOME's disable-while-typing | ✅ |
 | No OLED flicker | ASUS driver | `i915.enable_psr=0` on the kernel command line | ✅ |
-| Touch and pen land on the panel you touch (GNOME alone sends both panels' touch to the top one) | Windows | `duo watch-displays` pins them at login (`TOUCH_MAPPING`), `duo set-tablet-mapping` by hand (GNOME 46+) | 🧪 cause read from Mutter's source; not yet applied on hardware |
+| Touch and pen land on the panel you touch (GNOME alone sends both panels' touch to the top one) | Windows | `duo watch-displays` pins them at login (`TOUCH_MAPPING`), `duo set-tablet-mapping` by hand (GNOME 46+) | 🧪 in place on this unit (GNOME 46); on a second one (GNOME 50.4) the pen lands on the right panel |
 | Auto-rotation (tent, book, portrait) | ScreenXpert | `duo watch-rotation` | 🧪 logs orientation only |
 | Read-only hardware probe, safe on a live USB — the install gate | — | `duo doctor` | ✅ |
 
@@ -114,6 +114,7 @@ Knobs live in `~/.config/zenduo/zenduo.conf` ([annotated example](config/zenduo.
 | `DOCK_POLICY` | `1` | `0` keeps `watch-displays` running but makes it watch without acting |
 | `REMEMBER_LAYOUT` | `1` | Remember the display layout per set of connected monitors and let GNOME restore it (see below) |
 | `LOGIN_SCREEN_LAYOUT` | `1` | Give the GDM greeter the same layouts, so the password prompt is on the monitor you were using |
+| `TOUCH_MAPPING` | `1` | Pin each panel's touch and pen to that panel. `0` leaves GNOME's setting alone |
 
 System-level features are flags on the installer, so they can be switched
 later with the same command that installed them:

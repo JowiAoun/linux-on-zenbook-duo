@@ -35,7 +35,7 @@ kept so code comments and the research stay cross-referenced.
 |---|---|---|
 | V1 | Ubuntu 24.04.4 ships a 6.17 HWE kernel + Mesa 25.2 | ✅ and since moved to 7.0 |
 | V6 | Keyboard detach kills Wi-Fi below kernel 6.11 (spurious rfkill press; asus-wmi quirk `quirk_asus_zenbook_duo_kbd`) | ✅ survives detach on 6.17 |
-| V7 | Touch/pen per-panel mapping: GNOME's guess puts both touchscreens on `eDP-1`; a 4-value `output` setting (EDID + connector) fixes it on Mutter 46 | 🧪 cause read from Mutter 46.2's source 2026-09-27; fix written, not yet applied on hardware |
+| V7 | Touch/pen per-panel mapping: GNOME's guess puts both touchscreens on `eDP-1`; a 4-value `output` setting (EDID + connector) fixes it on Mutter 46 | 🧪 cause read from Mutter 46.2's source 2026-09-27; all four settings in place on this unit (`duo set-tablet-mapping --check`, 2026-12-21), and the pen landed on the right panel on a second one with GNOME 50.4 (issue #1, 2026-11-16) |
 | V8 | Mainline `hid-asus.c` has NO entry for `0b05:1b2c`: no native kbd backlight, no Fn layer | ✅ measured; the HID fallback is the daily path |
 | V9 | i915 second-screen regressions (6.9 line) | ✅ none on 6.17/7.0; the GA kernel stays installed as the escape hatch |
 | V10 | The ids in the table above | ✅ |
