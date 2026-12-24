@@ -63,6 +63,7 @@ is_duo_hardware() { case "$(dmi_product)" in *UX8406*) return 0 ;; *) return 1 ;
 
 distro_id() { ( . /etc/os-release 2>/dev/null && echo "${ID:-unknown}" ) || echo unknown; }
 distro_version() { ( . /etc/os-release 2>/dev/null && echo "${VERSION_ID:-}" ) || true; }
+distro_is_lts() { ( . /etc/os-release 2>/dev/null && [[ "${VERSION:-}" == *LTS* ]] ); }
 distro_like() { ( . /etc/os-release 2>/dev/null && echo "${ID:-} ${ID_LIKE:-}" ) || echo unknown; }
 
 # apt | dnf | pacman | none — decided from ID/ID_LIKE, not from which binaries

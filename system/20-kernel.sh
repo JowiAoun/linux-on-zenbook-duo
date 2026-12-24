@@ -50,6 +50,8 @@ if ! hwe_available; then apt_update; fi
 
 if hwe_available; then
   ensure_pkg "$HWE"
+elif ! distro_is_lts; then
+  log "Ubuntu ${VERSION_ID:-unknown} is not an LTS: it has one kernel and no HWE stack"
 else
   warn "$HWE is not published — no HWE stack for Ubuntu ${VERSION_ID:-unknown} yet (a fresh LTS ships its newest kernel as GA)"
   warn "  re-run the installer after the first point release to pick it up"
