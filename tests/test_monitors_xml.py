@@ -148,6 +148,12 @@ class ParseMutterExample(unittest.TestCase):
 
 
 class Format(unittest.TestCase):
+    def test_a_number_that_is_none_is_a_format_error(self):
+        # Callers catch FormatError; a ValueError went straight past them.
+        for tag, bad in (("<x>0</x>", "<x>left</x>"), ("<width>1920</width>", "<width>wide</width>")):
+            with self.assertRaises(mx.FormatError):
+                mx.parse(MUTTER_EXAMPLE.replace(tag, bad))
+
     def render_one(self, logicals, disabled=()):
         return mx.render_configuration(mx.Configuration(logicals, disabled))
 

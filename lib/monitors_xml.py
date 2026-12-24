@@ -337,7 +337,10 @@ def parse(text):
         if child.tag != "configuration":
             extra.append(ET.tostring(child, encoding="unicode").strip())
             continue
-        logicals = [_parse_logical(lm) for lm in child.findall("logicalmonitor")]
+        try:
+            logicals = [_parse_logical(lm) for lm in child.findall("logicalmonitor")]
+        except (ValueError, OverflowError) as e:
+            raise FormatError(f"monitors.xml has a number that does not parse: {e}")
         disabled = []
         for disabled_el in child.findall("disabled"):
             disabled.extend(_parse_spec(s)
