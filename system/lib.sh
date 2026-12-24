@@ -210,10 +210,48 @@ ensure_line() {
 # ── GRUB ─────────────────────────────────────────────────────────────────────
 # Add a kernel parameter to GRUB_CMDLINE_LINUX_DEFAULT iff absent.
 # Sets GRUB_CHANGED=1; the caller decides when to regenerate grub.cfg (once).
+# /etc/default/grub is a shell file: the value may sit in double quotes, single
+# quotes or none, with a comment after it, and the last line wins. Sets
+# GRUB_LINE_NO (empty when there is no such line), GRUB_VALUE, GRUB_QUOTE and
+# GRUB_TAIL. Returns 1 for a line it cannot read safely.
+grub_cmdline_read() {
+  local hit line key='^[[:space:]]*GRUB_CMDLINE_LINUX_DEFAULT=' end='([[:space:]]*(#.*)?)$'
+  local dq="$key\"(([^\"\\]|\\\\.)*)\"$end" sq="$key'([^']*)'$end" bare="$key([^][:space:]\"'#\\\$\`;&|()<>[]*)$end"
+  GRUB_LINE_NO="" GRUB_VALUE="" GRUB_QUOTE='"' GRUB_TAIL=""
+  hit="$(grep -nE "$key" "$GRUB_FILE" | tail -n1 || true)"
+  [ -n "$hit" ] || return 0
+  GRUB_LINE_NO="${hit%%:*}"
+  line="${hit#*:}"
+  if [[ "$line" =~ $dq ]]; then
+    GRUB_VALUE="${BASH_REMATCH[1]}" GRUB_TAIL="${BASH_REMATCH[3]}"
+  elif [[ "$line" =~ $sq ]]; then
+    GRUB_VALUE="${BASH_REMATCH[1]}" GRUB_TAIL="${BASH_REMATCH[2]}" GRUB_QUOTE="'"
+  elif [[ "$line" =~ $bare ]]; then
+    GRUB_VALUE="${BASH_REMATCH[1]}" GRUB_TAIL="${BASH_REMATCH[2]}"
+  else
+    return 1
+  fi
+}
+
+# Put a new value on the line grub_cmdline_read found, or add the line.
+grub_cmdline_write() { # <value>
+  local new="GRUB_CMDLINE_LINUX_DEFAULT=$GRUB_QUOTE$1$GRUB_QUOTE$GRUB_TAIL" tmp
+  tmp="$(mktemp)"
+  # Through the environment: awk -v would read backslashes in the value.
+  NEW="$new" awk -v n="${GRUB_LINE_NO:-0}" \
+    'NR == n { print ENVIRON["NEW"]; next } { print } END { if (n == 0) print ENVIRON["NEW"] }' \
+    "$GRUB_FILE" > "$tmp"
+  cat "$tmp" > "$GRUB_FILE"  # keeps the file's owner and mode
+  rm -f "$tmp"
+}
+
 ensure_grub_param() {
-  local param="$1" current
-  current="$(sed -nE 's/^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"/\1/p' "$GRUB_FILE" | head -n1)"
-  case " $current " in
+  local param="$1"
+  if ! grub_cmdline_read; then
+    warn "cannot read GRUB_CMDLINE_LINUX_DEFAULT in $GRUB_FILE; add '$param' to it by hand, then run update-grub"
+    return 0
+  fi
+  case " $GRUB_VALUE " in
     *" $param "*)
       log "GRUB param already present: $param"
       return 0
@@ -223,8 +261,7 @@ ensure_grub_param() {
   if [ "$DRY_RUN" = 1 ]; then
     log "DRY RUN: would edit GRUB_CMDLINE_LINUX_DEFAULT in $GRUB_FILE"
   else
-    sed -i -E "s/^(GRUB_CMDLINE_LINUX_DEFAULT=\")(.*)(\")/\1\2 ${param}\3/" "$GRUB_FILE"
-    sed -i -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT=)" /\1"/' "$GRUB_FILE"
+    grub_cmdline_write "$GRUB_VALUE${GRUB_VALUE:+ }$param"
   fi
   GRUB_CHANGED=1
   mark_change
@@ -232,22 +269,23 @@ ensure_grub_param() {
 
 # Remove a kernel parameter from GRUB_CMDLINE_LINUX_DEFAULT iff present.
 remove_grub_param() {
-  local param="$1" current
-  current="$(sed -nE 's/^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"/\1/p' "$GRUB_FILE" | head -n1)"
-  case " $current " in
+  local param="$1" rest="" w words
+  if ! grub_cmdline_read; then
+    warn "cannot read GRUB_CMDLINE_LINUX_DEFAULT in $GRUB_FILE; remove '$param' from it by hand, then run update-grub"
+    return 0
+  fi
+  case " $GRUB_VALUE " in
     *" $param "*) ;;
     *) log "GRUB param already absent: $param"; return 0 ;;
   esac
   log "removing GRUB param: $param"
   if [ "$DRY_RUN" != 1 ]; then
-    # Rebuild the value word by word: a greedy regex over the quoted string
-    # leaves a stray space behind, and a param can be a prefix of another.
-    local rest="" w
-    for w in $current; do
+    # Word by word: a param can be a prefix of another.
+    read -ra words <<<"$GRUB_VALUE"
+    for w in "${words[@]}"; do
       [ "$w" = "$param" ] || rest="$rest${rest:+ }$w"
     done
-    rest="$(printf '%s' "$rest" | sed -e 's/[&|\\]/\\&/g')"
-    sed -i -E "s|^GRUB_CMDLINE_LINUX_DEFAULT=\".*\"|GRUB_CMDLINE_LINUX_DEFAULT=\"${rest}\"|" "$GRUB_FILE"
+    grub_cmdline_write "$rest"
   fi
   GRUB_CHANGED=1
   mark_change

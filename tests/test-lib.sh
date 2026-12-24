@@ -98,6 +98,25 @@ is "removes the param"         "$(grep GRUB_CMDLINE_LINUX_DEFAULT "$GRUB_FILE")"
 printf 'GRUB_CMDLINE_LINUX_DEFAULT=""\n' > "$GRUB_FILE"
 ensure_grub_param i915.enable_psr=0 >/dev/null
 is "adds to an empty cmdline without a leading space" "$(cat "$GRUB_FILE")" 'GRUB_CMDLINE_LINUX_DEFAULT="i915.enable_psr=0"'
+# /etc/default/grub is a shell file, so all of these are legal. The edit only
+# knew double quotes: on the others it changed nothing and said it had.
+grub_case() { # <file content> [remove]
+  printf '%s\n' "$1" > "$GRUB_FILE"
+  GRUB_CHANGED=0
+  "${2:-ensure}_grub_param" i915.enable_psr=0 >/dev/null 2>&1
+  local first="$GRUB_CHANGED"
+  GRUB_CHANGED=0
+  "${2:-ensure}_grub_param" i915.enable_psr=0 >/dev/null 2>&1
+  printf '%s|%s%s' "$(tail -n1 "$GRUB_FILE")" "$first" "$GRUB_CHANGED"
+}
+is "single quotes stay single"      "$(grub_case "GRUB_CMDLINE_LINUX_DEFAULT='quiet a=\"b c\"'")" "GRUB_CMDLINE_LINUX_DEFAULT='quiet a=\"b c\" i915.enable_psr=0'|10"
+is "an unquoted word gets quotes"   "$(grub_case 'GRUB_CMDLINE_LINUX_DEFAULT=quiet')" 'GRUB_CMDLINE_LINUX_DEFAULT="quiet i915.enable_psr=0"|10'
+is "a comment after it is kept"     "$(grub_case 'GRUB_CMDLINE_LINUX_DEFAULT="quiet" # mine')" 'GRUB_CMDLINE_LINUX_DEFAULT="quiet i915.enable_psr=0" # mine|10'
+is "a missing line is added"        "$(grub_case 'GRUB_DEFAULT=0')" 'GRUB_CMDLINE_LINUX_DEFAULT="i915.enable_psr=0"|10'
+is "special characters survive"     "$(grub_case 'GRUB_CMDLINE_LINUX_DEFAULT="a=x&y|z\1"')" 'GRUB_CMDLINE_LINUX_DEFAULT="a=x&y|z\1 i915.enable_psr=0"|10'
+is "the last line is the one GRUB uses" "$(grub_case $'GRUB_CMDLINE_LINUX_DEFAULT="i915.enable_psr=0"\nGRUB_CMDLINE_LINUX_DEFAULT="quiet"')" 'GRUB_CMDLINE_LINUX_DEFAULT="quiet i915.enable_psr=0"|10'
+is "a line it cannot read is left alone, and said so" "$(grub_case 'GRUB_CMDLINE_LINUX_DEFAULT="a"b')" 'GRUB_CMDLINE_LINUX_DEFAULT="a"b|00'
+is "removes from single quotes"     "$(grub_case "GRUB_CMDLINE_LINUX_DEFAULT='quiet i915.enable_psr=0'" remove)" "GRUB_CMDLINE_LINUX_DEFAULT='quiet'|10"
 rm -f "$GRUB_FILE"
 GRUB_FILE=/etc/default/grub
 
