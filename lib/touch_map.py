@@ -364,7 +364,13 @@ def main(argv):
         return 2
     try:
         if flag == "--identify":
-            seconds = float(rest[0]) if rest else 6.0
+            try:
+                seconds = float(rest[0]) if rest else 6.0
+            except ValueError:
+                seconds = 0
+            if not 0 < seconds <= 60:  # nan is refused here too
+                print("touch_map: --identify takes a number of seconds, 60 at most", file=sys.stderr)
+                return 64
             return cmd_identify(digs, seconds)
         store = GSettings()
         if flag == "--reset":

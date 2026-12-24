@@ -203,6 +203,14 @@ class IdentifyTest(unittest.TestCase):
         counts = tm.irq_counts(interrupts(26070, 7508))
         self.assertEqual((counts["ELAN9008:00"], counts["ELAN9009:00"], counts["iwlwifi"]), (26070, 7508, 1500))
 
+    def test_seconds_that_are_no_number_are_a_usage_error(self):
+        with mock.patch.object(tm, "digitizers", return_value=[TOP, BOTTOM]), \
+             mock.patch.object(tm, "cmd_identify", return_value=0) as cmd:
+            for bad in ("abc", "0", "-3", "nan", "inf"):
+                self.assertEqual(tm.main(["--identify", bad]), 64, bad)
+            cmd.assert_not_called()
+            self.assertEqual(tm.main(["--identify", "2.5"]), 0)
+
     def run_identify(self, before, after):
         reads = iter([interrupts(*before), interrupts(*after)])
         return tm.identify([TOP, BOTTOM], 6, read=lambda: next(reads), sleep=lambda s: None)
