@@ -5,6 +5,7 @@ those tools print, so a change in what the screen shows is caught here."""
 
 import os
 import sys
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -92,10 +93,20 @@ class ParseShowTest(unittest.TestCase):
             self.assertFalse(dm.Unit(feature("watch-fn"), fragment=plain).hm)
 
 
-class JournalTest(unittest.TestCase):
-    LINE = ('{"__REALTIME_TIMESTAMP":"1789596176885074","PRIORITY":"5","MESSAGE":"synced 65%",'
-            '"_SYSTEMD_USER_UNIT":"duo-watch-displays.service","SYSLOG_IDENTIFIER":"zenduo","_PID":"2538711"}')
+class ConfigRulesTest(unittest.TestCase):
+    def test_the_command_and_the_screen_agree_on_every_knob(self):
+        # Which backlights exist is this machine's business; the rules are not.
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(dm, "backlights", return_value=[]):
+            env = dict(os.environ, ZENDUO_CONF=os.path.join(tmp, "zenduo.conf"))
+            for knob in dm.KNOBS:
+                for value in ("", "0", "1", "2", "19", "20", "100", "101", "temporary", "x"):
+                    with self.subTest(key=knob.key, value=value):
+                        rc, _out, _err = dm.run([dm.CLI, "config", "set", knob.key, value], env=env)
+                        self.assertEqual(rc == 0, dm.validate(knob, value) == "")
 
+
+class JournalTest(unittest.TestCase):
     def test_a_syslog_line(self):
         e = dm.parse_journal_line(self.LINE)
         self.assertEqual((e.msg, e.pri, e.unit, e.source, e.pid),

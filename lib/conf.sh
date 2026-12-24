@@ -10,6 +10,8 @@
 #   conf_get KEY [dflt]  the value, or the default, or empty
 #   conf_set KEY VALUE   rewrite (or append) KEY in the file, creating it from
 #                        the shipped example when absent
+#   conf_check KEY VALUE say what is wrong with it and return 1, or return 0.
+#                        The screen's own list is KNOBS in lib/duo_model.py
 #   conf_defaults        print the built-in defaults as KEY=value lines
 #   nix_managed PATH     true when PATH is a symlink into the Nix store, i.e.
 #                        home-manager owns it (the config, or a duo-* unit)
@@ -63,6 +65,27 @@ conf_get() { # <KEY> [default]
   else
     conf_default_of "$key"
   fi
+}
+
+conf_check() { # <KEY> <VALUE>
+  local want=""
+  case "$1" in
+    APPLY_METHOD) case "$2" in temporary|persistent) ;; *) want="temporary or persistent" ;; esac ;;
+    BATTERY_LIMIT)
+      if [ -n "$2" ] && ! { [[ "$2" =~ ^[0-9]{2,3}$ ]] && [ "$2" -ge 20 ] && [ "$2" -le 100 ]; }; then
+        want="20 to 100, or '' to leave the battery alone"
+      fi ;;
+    BACKLIGHT_SOURCE) [ -n "$2" ] || want="the name of a backlight" ;;
+    BACKLIGHT_TARGET) ;;
+    *)
+      if [ -z "$(conf_defaults | sed -n "s/^$1=.*/known/p")" ]; then
+        echo "zenduo: no such setting: $1 (one of: $(conf_defaults | cut -d= -f1 | tr '\n' ' '))" >&2
+        return 1
+      fi
+      # Everything else is a switch.
+      case "$2" in 0|1) ;; *) want="0 or 1" ;; esac ;;
+  esac
+  [ -z "$want" ] || { echo "zenduo: $1 takes $want" >&2; return 1; }
 }
 
 conf_set() { # <KEY> <VALUE>

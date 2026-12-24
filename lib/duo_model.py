@@ -859,36 +859,10 @@ class Model:
         err = validate(knob, value) if knob else ""
         if err:
             return Result(False, f"config set {key}", err)
-        r = cli("config", "set", key, value) if value != "" else self._config_clear(key)
+        r = cli("config", "set", key, value)
         self.config_path, self.config, self.config_hm, self.config_error = read_config()
         self.bump()
         return r
-
-    def _config_clear(self, key):
-        # conf_set refuses an empty value (nothing to validate), so an empty
-        # knob is written by rewriting the line in the file that duo-cli reads.
-        path = self.config_path or os.path.expanduser("~/.config/zenduo/zenduo.conf")
-        try:
-            with open(path) as f:
-                lines = f.read().splitlines()
-        except OSError as e:
-            return Result(False, f"config set {key}", str(e))
-        pat = re.compile(rf"^\s*#?\s*{re.escape(key)}\s*=")
-        done = False
-        for i, line in enumerate(lines):
-            if pat.match(line):
-                lines[i] = f"{key}="
-                done = True
-                break
-        if not done:
-            lines.append(f"{key}=")
-        try:
-            with open(path + ".tmp", "w") as f:
-                f.write("\n".join(lines) + "\n")
-            os.replace(path + ".tmp", path)
-        except OSError as e:
-            return Result(False, f"config set {key}", str(e))
-        return Result(True, f"config set {key}", f"{key}= written to {path}")
 
     def panels(self, cmd):
         r = cli(cmd)

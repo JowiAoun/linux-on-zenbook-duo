@@ -293,8 +293,8 @@ cmd_doctor() {
   echo "-- system --"
   ck INFO 0 "kernel: $(uname -r)"
   if [ -r /etc/os-release ]; then
-    . /etc/os-release
-    ck INFO 0 "distro: ${PRETTY_NAME:-unknown}"
+    # In a subshell: the file sets VERSION, NAME, ID and more.
+    ck INFO 0 "distro: $( . /etc/os-release && echo "${PRETTY_NAME:-unknown}" )"
   fi
   local model
   model="$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo unknown)"
@@ -625,7 +625,7 @@ cmd_doctor() {
   fi
   if [ -x "$HELPER" ]; then ck PASS 0 "root helper installed: $HELPER"; else ck INFO 0 "root helper not installed (sync-backlight / bat-limit need it: sudo ./install.sh --system)"; fi
   if [ -r /etc/sudoers.d/zenduo ] 2>/dev/null || sudo -n -l "$HELPER" >/dev/null 2>&1; then
-    if sudo -n -l "$HELPER" >/dev/null 2>&1; then ck PASS 0 "sudoers rule grants $HELPER to $USER"; else ck INFO 0 "sudoers rule present but not for $USER"; fi
+    if sudo -n -l "$HELPER" >/dev/null 2>&1; then ck PASS 0 "sudoers rule grants $HELPER to $(id -un)"; else ck INFO 0 "sudoers rule present but not for $(id -un)"; fi
   else
     ck INFO 0 "no sudoers rule for the helper"
   fi
@@ -1018,7 +1018,9 @@ cmd_config() {
       ;;
     get) [ -n "${2:-}" ] || usage; conf_get "$2" ;;
     set)
-      if [ -z "${2:-}" ] || [ -z "${3:-}" ]; then usage; fi
+      if [ -z "${2:-}" ] || [ $# -lt 3 ]; then usage; fi
+      [[ "$2" =~ ^[A-Z_]+$ ]] || { log "no such setting: $2 (see: duo config)"; return 64; }
+      conf_check "$2" "$3" || return 64
       conf_set "$2" "$3" && log "$2=$3 written to $(conf_path) (restart the daemon that reads it)"
       ;;
     path) conf_path ;;

@@ -179,6 +179,17 @@ is "conf_set appends an unknown key"      "$(conf_get NEW_KEY)" "value"
 # delimiter, so this used to fail with "unknown option to `s'".
 conf_set BACKLIGHT_TARGET card1/eDP-2
 is "conf_set accepts a value with a slash" "$(conf_get BACKLIGHT_TARGET)" "card1/eDP-2"
+# `duo config set` checks the key and the value before it writes.
+config_set() { ZENDUO_CONF="$ZENDUO_CONF" ./bin/duo-cli config set "$@" >/dev/null 2>&1; echo $?; }
+is "config set takes a good value"         "$(config_set BATTERY_LIMIT 60)$(conf_get BATTERY_LIMIT)" 060
+is "config set refuses an unknown key"     "$(config_set BATERY_LIMIT 80)$(grep -c BATERY "$ZENDUO_CONF")" 640
+is "config set refuses 500%"               "$(config_set BATTERY_LIMIT 500)$(conf_get BATTERY_LIMIT)" 6460
+is "config set refuses 5%"                 "$(config_set BATTERY_LIMIT 5)" 64
+is "config set refuses a switch that is not 0 or 1" "$(config_set DOCK_POLICY no)" 64
+is "config set refuses an unknown apply method"     "$(config_set APPLY_METHOD fast)" 64
+is "config set empties a key that may be empty"     "$(config_set BATTERY_LIMIT '')$(conf_get BATTERY_LIMIT)" 0
+is "config set does not empty one that may not"     "$(config_set DOCK_POLICY '')" 64
+is "config set without a value is a usage error"    "$(config_set BATTERY_LIMIT)" 64
 fails "conf_set refuses metacharacters"   conf_set APPLY_METHOD 'x;y'
 rm -f "$ZENDUO_CONF"
 conf_set APPLY_METHOD temporary
