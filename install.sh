@@ -405,7 +405,7 @@ else
       esac
     fi
     sudo -v || die "sudo is required for the system layer (or run ./install.sh --user for the user half only)"
-    sudo bash system/run.sh "${SYSTEM_FLAGS[@]}" --user "$USER"
+    sudo bash system/run.sh "${SYSTEM_FLAGS[@]}" --user "$(id -un)"
   fi
   if [ "$DO_USER" = 1 ]; then
     banner "user layer"
