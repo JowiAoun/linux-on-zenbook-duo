@@ -311,7 +311,7 @@ inputs.zenbook-duo = {
 
 All options: [nix/home-manager.nix](nix/home-manager.nix). A full host example:
 [nix/examples/host.nix](nix/examples/host.nix). This is how the author's
-dotfiles ([JowiAoun/dome](https://github.com/JowiAoun/dome)) consume it.
+dotfiles, which are private, consume it.
 
 ## Troubleshooting
 
@@ -426,5 +426,5 @@ projects worth crediting:
   here.
 
 Kernel-derived constants (USB ids, the HID report bytes from `hid-asus.c`)
-are facts, not code. History before September 2026 is in
-[JowiAoun/dome](https://github.com/JowiAoun/dome), where this was built.
+are facts, not code. This was built in the author's dotfiles, which are private,
+so the history before September 2026 is not public.
